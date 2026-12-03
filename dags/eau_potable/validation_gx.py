@@ -34,9 +34,11 @@ COLONNES_CONFORMITE = {  # nom court du contrôle → colonne de prelevements.cs
     "references_bact": "conformite_references_bact_prelevement",
     "references_pc": "conformite_references_pc_prelevement",
 }
+# Valeurs possibles des colonnes de l'API (spécification + exploration, docs/01_source_donnees.md).
 VALEURS_TYPE_PARAMETRE = ["N", "O"]  # quantitatif, qualitatif
 VALEURS_LIEU_ANALYSE = ["T", "L"]  # terrain, laboratoire
-VALEURS_CONFORMITE = ["C", "N", "D", "S"]  # vide autorisé : ignoré par GX
+# Conforme, Non conforme, conforme par Dérogation, Sans objet ; vide autorisé (ignoré par GX).
+VALEURS_CONFORMITE = ["C", "N", "D", "S"]
 FORMAT_MOIS = r"^\d{4}-(?:0[1-9]|1[0-2])$"  # AAAA-MM
 
 
