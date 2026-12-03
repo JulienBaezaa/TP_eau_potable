@@ -4,10 +4,13 @@ import pytest
 
 from conftest import FausseReponse, FausseSession, pages_api
 from eau_potable.extraction import (
+    AucunLotBrut,
     ExtractionIncoherente,
     SourceVide,
+    dernier_lot_brut,
     extraire_brut,
     lire_lot_brut,
+    rejouer_lot_brut,
     verifier_source,
 )
 
@@ -36,6 +39,23 @@ def test_extraction_echoue_si_count_change_entre_pages(tmp_path, lignes, perimet
     reponses[1]._body["count"] = 6
     with pytest.raises(ExtractionIncoherente):
         extraire_brut("r1", perimetre, source, tmp_path, session=FausseSession(reponses))
+
+
+def test_rejeu_copie_le_dernier_lot_sans_appeler_l_api(tmp_path, lignes, perimetre, source):
+    for run in ("r1", "r2"):
+        extraire_brut(run, perimetre, source, tmp_path, session=FausseSession(pages_api(lignes, 2)))
+    dossier = Path(rejouer_lot_brut("r3", perimetre, tmp_path))
+    manifeste, relues = lire_lot_brut(dossier)
+    assert relues == lignes
+    assert manifeste["source"] == "rejeu" and manifeste["rejeu_de"] == "r2"
+    assert manifeste["run_id"] == "r3"
+    # un rejeu n'est jamais choisi comme source d'un autre rejeu
+    assert dernier_lot_brut(perimetre, tmp_path).name == "r2"
+
+
+def test_rejeu_sans_lot_brut_echoue(tmp_path, perimetre):
+    with pytest.raises(AucunLotBrut):
+        rejouer_lot_brut("r1", perimetre, tmp_path)
 
 
 def test_verifier_source_vide(perimetre, source):

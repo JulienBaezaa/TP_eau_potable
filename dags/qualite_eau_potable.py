@@ -13,10 +13,11 @@ auditer_execution s'exécute dans tous les cas (trigger_rule all_done) : elle
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 
 import pendulum
-from airflow.sdk import dag, get_current_context, task
+from airflow.sdk import Param, dag, get_current_context, task
 from airflow.sdk.exceptions import AirflowFailException
 
 from eau_potable import agregats, audit, chargement, extraction, nettoyage, qualite
@@ -52,21 +53,41 @@ TACHES_METIER = [
     default_args=DEFAULT_ARGS,
     tags=["eau-potable", "hubeau", "sqlite"],
     doc_md=__doc__,
+    params={
+        "rejouer_dernier_lot_brut": Param(
+            False,
+            type="boolean",
+            title="Rejouer le dernier lot brut (API non appelée)",
+            description=(
+                "À utiliser si l'API Hub'Eau est en panne : le DAG retraite le dernier lot "
+                "téléchargé avec succès. L'origine est tracée dans run_audit.source_donnees."
+            ),
+        ),
+    },
 )
 def qualite_eau_potable():
+    def mode_rejeu() -> bool:
+        return bool(get_current_context()["params"]["rejouer_dernier_lot_brut"])
+
     @task(retries=2, retry_delay=timedelta(seconds=30))
     def verifier_source() -> int:
         try:
             valider_perimetre()
+            if mode_rejeu():
+                lot = extraction.dernier_lot_brut()
+                return json.loads((lot / extraction.MANIFESTE).read_text())["count_annonce"]
             return extraction.verifier_source()
-        except NON_REESSAYABLES as exc:
+        except (*NON_REESSAYABLES, extraction.AucunLotBrut) as exc:
             raise AirflowFailException(str(exc)) from exc
 
     @task
     def extraire_brut(count_annonce: int) -> str:
+        run_id = get_current_context()["run_id"]
         try:
-            return extraction.extraire_brut(run_id=get_current_context()["run_id"])
-        except NON_REESSAYABLES as exc:
+            if mode_rejeu():
+                return extraction.rejouer_lot_brut(run_id)
+            return extraction.extraire_brut(run_id=run_id)
+        except (*NON_REESSAYABLES, extraction.AucunLotBrut) as exc:
             raise AirflowFailException(str(exc)) from exc
 
     @task(retries=0)  # déterministe : réessayer ne changerait rien

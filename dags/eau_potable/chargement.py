@@ -64,7 +64,15 @@ def connecter(base: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(base, isolation_level=None)  # transactions explicites
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript((SQL_DIR / "schema.sql").read_text(encoding="utf-8"))
+    _migrer(conn)
     return conn
+
+
+def _migrer(conn: sqlite3.Connection) -> None:
+    """Ajoute aux bases existantes les colonnes apparues après leur création."""
+    colonnes = {r[1] for r in conn.execute("PRAGMA table_info(run_audit)")}
+    if "source_donnees" not in colonnes:
+        conn.execute("ALTER TABLE run_audit ADD COLUMN source_donnees TEXT")
 
 
 def _upsert(conn: sqlite3.Connection, table: str, lignes: list[dict]) -> None:

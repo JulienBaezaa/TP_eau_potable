@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS run_audit (
     date_min                TEXT NOT NULL,
     date_max                TEXT NOT NULL,
     statut                  TEXT NOT NULL CHECK (statut IN ('succes', 'echec')),
+    source_donnees          TEXT,  -- 'api' ou 'rejeu:<run_id du lot rejoué>'
     tache_en_echec          TEXT,
     statut_qualite          TEXT,  -- accepte / rejete / NULL si non évalué
     controles_en_echec      TEXT,  -- noms des contrôles critiques en échec
