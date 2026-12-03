@@ -1,0 +1,24 @@
+# Volumes de données : on ne versionne que data_sample/
+exploration/.cache/
+data/
+*.sqlite
+*.db
+
+# Environnements et caches Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Airflow local
+logs/
+airflow.db
+airflow.cfg
+.env
+
+# Supports de cours (énoncé, slides) : non redistribués
+*.docx
+*.pptx
+
+# Fichiers système
+.directory
