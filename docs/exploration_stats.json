@@ -1,0 +1,755 @@
+{
+  "pagination_observee": {
+    "statut_http_par_page": [
+      206,
+      206,
+      206,
+      206,
+      206,
+      206,
+      206,
+      206,
+      206,
+      206,
+      206,
+      206,
+      206,
+      206
+    ],
+    "next_null_sur_derniere_page": true,
+    "count_constant_entre_pages": true
+  },
+  "parametres_mesures_terrain_et_labo": {
+    "pH": 858
+  },
+  "reference_analyse_vide_par_lieu": {
+    "L_renseignee": 61517,
+    "T_vide": 7665
+  },
+  "conformite_grain_prelevement": {
+    "nb_prelevements": 1023,
+    "distribution": {
+      "limites_bact": {
+        "C": 866,
+        "S": 156,
+        "N": 1
+      },
+      "limites_pc": {
+        "C": 1020,
+        "N": 3
+      },
+      "references_bact": {
+        "C": 861,
+        "S": 156,
+        "N": 6
+      },
+      "references_pc": {
+        "C": 975,
+        "N": 48
+      }
+    },
+    "prelevements_non_conformes_limites_bact_ou_pc": 4
+  },
+  "resultats_complements": {
+    "exemples_resultat_numerique_null": [
+      [
+        [
+          "Dicofol",
+          "N.M."
+        ],
+        11
+      ],
+      [
+        [
+          "Acide perfluorobutanoïque (PFBA)",
+          "N.M."
+        ],
+        8
+      ],
+      [
+        [
+          "Pyrimiphos méthyl",
+          "N.M."
+        ],
+        6
+      ],
+      [
+        [
+          "Aminotriazole",
+          "N.M."
+        ],
+        6
+      ],
+      [
+        [
+          "Métaldéhyde",
+          "N.M."
+        ],
+        6
+      ],
+      [
+        [
+          "2-[(carbamimidoylcarbamoyl)sulfamoyl]-N,Ndimethylpyridine-3-carboxamid",
+          "N.M."
+        ],
+        6
+      ],
+      [
+        [
+          "Benzo(a)pyrène *",
+          "N.M."
+        ],
+        5
+      ],
+      [
+        [
+          "Diméthoate",
+          "N.M."
+        ],
+        3
+      ]
+    ],
+    "exemples_superieurs_seuil": [
+      [
+        [
+          "Bact. aér. revivifiables à 36°-44h",
+          ">300"
+        ],
+        8
+      ],
+      [
+        [
+          "Bact. aér. revivifiables à 22°-68h",
+          ">300"
+        ],
+        8
+      ]
+    ]
+  },
+  "perimetre": {
+    "code_departement": "35",
+    "nom_departement": "Ille-et-Vilaine",
+    "date_min": "2026-01-01",
+    "date_max": "2026-06-30",
+    "nb_jours": 181
+  },
+  "extraction": {
+    "count_annonce": 69182,
+    "nb_pages": 14,
+    "duree_s": 20.3,
+    "date_extraction_utc": "2026-12-03T08:08:59+00:00"
+  },
+  "volumetrie": {
+    "nb_lignes_recues": 69182,
+    "ecart_vs_count_annonce": 0,
+    "nb_colonnes": 32,
+    "nb_prelevements": 1023,
+    "nb_parametres_distincts": 405,
+    "nb_communes_distinctes": 312,
+    "nb_lignes_par_mois": {
+      "2026-01": 12427,
+      "2026-02": 11744,
+      "2026-03": 12834,
+      "2026-04": 11147,
+      "2026-05": 11062,
+      "2026-06": 9968
+    },
+    "nb_parametres_par_prelevement": {
+      "min": 2,
+      "mediane": 30,
+      "max": 381
+    }
+  },
+  "colonnes": {
+    "code_commune": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 312,
+      "types": [
+        "str"
+      ]
+    },
+    "code_departement": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 1,
+      "types": [
+        "str"
+      ]
+    },
+    "code_installation_amont": {
+      "taux_manquant_pct": 77.33,
+      "nb_distinct": 31,
+      "types": [
+        "NoneType",
+        "str"
+      ]
+    },
+    "code_lieu_analyse": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 2,
+      "types": [
+        "str"
+      ]
+    },
+    "code_parametre": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 405,
+      "types": [
+        "str"
+      ]
+    },
+    "code_parametre_cas": {
+      "taux_manquant_pct": 34.57,
+      "nb_distinct": 347,
+      "types": [
+        "NoneType",
+        "str"
+      ]
+    },
+    "code_parametre_se": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 405,
+      "types": [
+        "str"
+      ]
+    },
+    "code_prelevement": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 1023,
+      "types": [
+        "str"
+      ]
+    },
+    "code_type_parametre": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 2,
+      "types": [
+        "str"
+      ]
+    },
+    "code_unite": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 21,
+      "types": [
+        "str"
+      ]
+    },
+    "conclusion_conformite_prelevement": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 100,
+      "types": [
+        "str"
+      ]
+    },
+    "conformite_limites_bact_prelevement": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 3,
+      "types": [
+        "str"
+      ]
+    },
+    "conformite_limites_pc_prelevement": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 2,
+      "types": [
+        "str"
+      ]
+    },
+    "conformite_references_bact_prelevement": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 3,
+      "types": [
+        "str"
+      ]
+    },
+    "conformite_references_pc_prelevement": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 2,
+      "types": [
+        "str"
+      ]
+    },
+    "date_prelevement": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 1005,
+      "types": [
+        "str"
+      ]
+    },
+    "libelle_parametre": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 405,
+      "types": [
+        "str"
+      ]
+    },
+    "libelle_parametre_maj": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 405,
+      "types": [
+        "str"
+      ]
+    },
+    "libelle_parametre_web": {
+      "taux_manquant_pct": 100.0,
+      "nb_distinct": 1,
+      "types": [
+        "NoneType"
+      ]
+    },
+    "libelle_unite": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 21,
+      "types": [
+        "str"
+      ]
+    },
+    "limite_qualite_parametre": {
+      "taux_manquant_pct": 41.32,
+      "nb_distinct": 26,
+      "types": [
+        "NoneType",
+        "str"
+      ]
+    },
+    "nom_commune": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 312,
+      "types": [
+        "str"
+      ]
+    },
+    "nom_departement": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 1,
+      "types": [
+        "str"
+      ]
+    },
+    "nom_distributeur": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 12,
+      "types": [
+        "str"
+      ]
+    },
+    "nom_installation_amont": {
+      "taux_manquant_pct": 77.33,
+      "nb_distinct": 31,
+      "types": [
+        "NoneType",
+        "str"
+      ]
+    },
+    "nom_moa": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 21,
+      "types": [
+        "str"
+      ]
+    },
+    "nom_uge": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 26,
+      "types": [
+        "str"
+      ]
+    },
+    "reference_analyse": {
+      "taux_manquant_pct": 11.08,
+      "nb_distinct": 1024,
+      "types": [
+        "NoneType",
+        "str"
+      ]
+    },
+    "reference_qualite_parametre": {
+      "taux_manquant_pct": 80.38,
+      "nb_distinct": 18,
+      "types": [
+        "NoneType",
+        "str"
+      ]
+    },
+    "reseaux": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 164,
+      "types": [
+        "list"
+      ]
+    },
+    "resultat_alphanumerique": {
+      "taux_manquant_pct": 0.0,
+      "nb_distinct": 2350,
+      "types": [
+        "str"
+      ]
+    },
+    "resultat_numerique": {
+      "taux_manquant_pct": 0.11,
+      "nb_distinct": 2125,
+      "types": [
+        "NoneType",
+        "float"
+      ]
+    }
+  },
+  "distributions_categorielles": {
+    "conformite_limites_bact_prelevement": {
+      "C": 54497,
+      "S": 14654,
+      "N": 31
+    },
+    "conformite_limites_pc_prelevement": {
+      "C": 68596,
+      "N": 586
+    },
+    "conformite_references_bact_prelevement": {
+      "C": 54341,
+      "S": 14654,
+      "N": 187
+    },
+    "conformite_references_pc_prelevement": {
+      "C": 60728,
+      "N": 8454
+    },
+    "code_type_parametre": {
+      "N": 66206,
+      "O": 2976
+    },
+    "code_lieu_analyse": {
+      "L": 61517,
+      "T": 7665
+    },
+    "code_departement": {
+      "35": 69182
+    },
+    "conclusion_conformite_prelevement": {
+      "Eau d'alimentation conforme aux exigences de qualité en vigueur pour l'ensemble des paramètres mesurés.": 21186,
+      "Eau d'alimentation conforme aux exigences de qualité en vigueur pour l'ensemble des paramètres mesurés. Cependant, il convient de signaler la présence de traces de pesticides.": 15741,
+      "Eau d'alimentation conforme aux exigences de qualité en vigueur pour l'ensemble des paramètres mesurés. Cependant, il convient de signaler la présence de traces de pesticides en sortie de station.": 5358,
+      "Eau d'alimentation conforme aux exigences de qualité en vigueur pour l'ensemble des paramètres mesurés.  Cependant, il convient de signaler la présence de traces de pesticides.": 4764,
+      "Eau d'alimentation conforme aux exigences de qualité en vigueur pour l'ensemble des paramètres mesurés. Il convient de signaler la présence de traces de pesticides en sortie de station.": 3039,
+      "Eau d'alimentation conforme aux exigences de qualité en vigueur pour l'ensemble des paramètres mesurés. Cependant, la valeur élevée en chlore est susceptible de constituer une gêne pour les abonnés (goûts, odeurs). L'exploitant a été informé de cette situation dès connaissance de celle-ci par mon service.": 1562,
+      "Eau d'alimentation conforme aux exigences de qualité en vigueur pour l'ensemble des paramètres mesurés.  Cependant, il convient de signaler la présence de traces de pesticides en sortie de station.": 1411,
+      "Eau d'alimentation conforme aux limites de qualité mais ne satisfaisan t pas à la référence de qualité réglementaire pour le paramètre équili bre calcocarbonique. Cette eau présente un caractère légèrement agress if  mettant en évidence une insuffisance du traitement de neutralisati on. Les modalités de traitement doivent être adaptées en conséquence. Par ailleurs, il convient de signaler la présence de traces de pestici des.": 1146,
+      "Eau d'alimentation conforme aux exigences de qualité en vigueur pour l'ensemble des paramètres mesurés. Cependant, la valeur élevée en chlore est susceptible de constituer une gêne pour les abonnés (goûts, odeurs). L'exploitant a été informé de cette situation dès connaissance de celle-ci par mon service. De plus, il convient de signaler la présence de traces de pesticides.": 1146,
+      "Eau d'alimentation conforme aux exigences de qualité en vigueur pour l'ensemble des paramètres mesurés. Il convient cependant de noter l'absence de chlore résiduel sur ce secteur de distribution. D'une façon générale, la présence d'un résiduel de chlore est nécessaire pour se prémunir de la prolifération bactérienne dans les réseaux (objectif souhaitable : 0,1 mg/L de chlore libre). L'exploitant a été informé de cette situation dès connaissance de celle-ci par mon service, pour vérifications et actions correctives d'usage.": 844
+    }
+  },
+  "unites": {
+    "nb_couples_code_libelle": 21,
+    "top": [
+      [
+        "133",
+        "µg/L",
+        42576
+      ],
+      [
+        "162",
+        "mg/L",
+        5694
+      ],
+      [
+        "226",
+        "n/(100mL)",
+        3468
+      ],
+      [
+        "X",
+        "SANS OBJET",
+        2976
+      ],
+      [
+        "165",
+        "mg(Cl2)/L",
+        2841
+      ],
+      [
+        "264",
+        "unité pH",
+        1899
+      ],
+      [
+        "27",
+        "°C",
+        1821
+      ],
+      [
+        "28",
+        "°f",
+        1794
+      ],
+      [
+        "222",
+        "n/mL",
+        1734
+      ],
+      [
+        "232",
+        "NFU",
+        859
+      ],
+      [
+        "163",
+        "mg(C)/L",
+        858
+      ],
+      [
+        "178",
+        "mg(Pt)/L",
+        858
+      ],
+      [
+        "147",
+        "µS/cm",
+        858
+      ],
+      [
+        "9",
+        "Bq/L",
+        396
+      ],
+      [
+        "333",
+        "µg(Se)/L",
+        108
+      ]
+    ],
+    "codes_avec_plusieurs_libelles": {},
+    "lignes_resultat_numerique_sans_unite": 0
+  },
+  "resultats": {
+    "resultat_numerique_null_pct": 0.11,
+    "resultat_alphanumerique_vide_pct": 0.0,
+    "nb_resultats_inferieurs_seuil": 44078,
+    "nb_resultats_superieurs_seuil": 16,
+    "exemples_inferieurs_seuil_(alpha,num)": [
+      [
+        [
+          "<0,020",
+          0.0
+        ],
+        23533
+      ],
+      [
+        [
+          "<0,010",
+          0.0
+        ],
+        6322
+      ],
+      [
+        [
+          "<0,0020",
+          0.0
+        ],
+        2525
+      ],
+      [
+        [
+          "<0,03",
+          0.0
+        ],
+        1375
+      ],
+      [
+        [
+          "<5",
+          0.0
+        ],
+        936
+      ]
+    ],
+    "nb_numerique_0_avec_texte_qualitatif": 3800,
+    "exemples_texte_qualitatif": [
+      [
+        "Aucun changement anormal",
+        1935
+      ],
+      [
+        "Aspect normal",
+        962
+      ],
+      [
+        "<SEUIL",
+        903
+      ]
+    ]
+  },
+  "limites_references_qualite": {
+    "lignes_avec_limite_qualite_pct": 58.68,
+    "lignes_avec_reference_qualite_pct": 19.62,
+    "exemples_limites": [
+      [
+        "Escherichia coli /100ml - MF",
+        "<=0 n/(100mL)",
+        867
+      ],
+      [
+        "Entérocoques /100ml-MS",
+        "<=0 n/(100mL)",
+        867
+      ],
+      [
+        "Nitrates/50 + Nitrites/3",
+        "<=1 mg/L",
+        858
+      ],
+      [
+        "Nitrates (en NO3)",
+        "<=50 mg/L",
+        858
+      ],
+      [
+        "Nitrites (en NO2)",
+        "<=0,5 mg/L",
+        858
+      ],
+      [
+        "Flufenacet ESA",
+        "<=0,1 µg/L",
+        129
+      ],
+      [
+        "Fluopyram",
+        "<=0,1 µg/L",
+        127
+      ],
+      [
+        "Benfluraline",
+        "<=0,1 µg/L",
+        127
+      ]
+    ]
+  },
+  "dates": {
+    "min": "2026-01-05T09:58:00+00:00",
+    "max": "2026-06-30T14:10:00+00:00",
+    "nb_invalides": 0,
+    "nb_hors_fenetre": 0
+  },
+  "reseaux": {
+    "distribution_nb_reseaux_par_ligne": {
+      "1": 50535,
+      "2": 10006,
+      "3": 3138,
+      "4": 1238,
+      "5": 3390,
+      "6": 22,
+      "7": 853
+    }
+  },
+  "cles_candidates": [
+    {
+      "cle": [
+        "code_prelevement"
+      ],
+      "nb_cles_distinctes": 1023,
+      "nb_lignes": 69182,
+      "unique": false,
+      "nb_cles_en_doublon": 1023,
+      "nb_lignes_concernees": 69182,
+      "exemple": [
+        [
+          "03500179912"
+        ],
+        [
+          "03500179918"
+        ],
+        [
+          "03500179913"
+        ]
+      ]
+    },
+    {
+      "cle": [
+        "code_prelevement",
+        "code_parametre"
+      ],
+      "nb_cles_distinctes": 68324,
+      "nb_lignes": 69182,
+      "unique": false,
+      "nb_cles_en_doublon": 858,
+      "nb_lignes_concernees": 1716,
+      "exemple": [
+        [
+          "03500179912",
+          "1302"
+        ],
+        [
+          "03500179918",
+          "1302"
+        ],
+        [
+          "03500179913",
+          "1302"
+        ]
+      ]
+    },
+    {
+      "cle": [
+        "code_prelevement",
+        "code_parametre",
+        "code_lieu_analyse"
+      ],
+      "nb_cles_distinctes": 69182,
+      "nb_lignes": 69182,
+      "unique": true,
+      "nb_cles_en_doublon": 0,
+      "nb_lignes_concernees": 0,
+      "exemple": []
+    },
+    {
+      "cle": [
+        "code_prelevement",
+        "code_parametre",
+        "code_commune"
+      ],
+      "nb_cles_distinctes": 68324,
+      "nb_lignes": 69182,
+      "unique": false,
+      "nb_cles_en_doublon": 858,
+      "nb_lignes_concernees": 1716,
+      "exemple": [
+        [
+          "03500179912",
+          "1302",
+          "35260"
+        ],
+        [
+          "03500179918",
+          "1302",
+          "35163"
+        ],
+        [
+          "03500179913",
+          "1302",
+          "35072"
+        ]
+      ]
+    },
+    {
+      "cle": [
+        "code_prelevement",
+        "code_parametre",
+        "code_lieu_analyse",
+        "code_commune"
+      ],
+      "nb_cles_distinctes": 69182,
+      "nb_lignes": 69182,
+      "unique": true,
+      "nb_cles_en_doublon": 0,
+      "nb_lignes_concernees": 0,
+      "exemple": []
+    }
+  ],
+  "doublons_exacts_toutes_colonnes": 0,
+  "coherence_prelevement": {
+    "prelevements_multi_communes": 0,
+    "prelevements_multi_communes_pct": 0.0,
+    "exemple_multi_communes": {},
+    "prelevements_conformite_non_constante": 0,
+    "prelevements_date_non_constante": 0
+  },
+  "codes_parametre_multi_libelles": {}
+}

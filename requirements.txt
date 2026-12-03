@@ -1,0 +1,2 @@
+# Partie 1 (exploration). Les dépendances Airflow seront ajoutées en partie 2.
+requests>=2.31
