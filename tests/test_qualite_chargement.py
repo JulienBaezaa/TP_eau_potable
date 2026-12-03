@@ -4,11 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from conftest import FausseSession, pages_api
+from conftest import SEUILS_ECHANTILLON, FausseSession, pages_api
+from eau_potable.agregats import construire_agregats
 from eau_potable.chargement import charger_lot
 from eau_potable.extraction import extraire_brut
-from eau_potable.indicateurs import publier_indicateurs
-from eau_potable.nettoyage import nettoyer_lot
+from eau_potable.nettoyage import lire_csv, nettoyer_lot
 from eau_potable.qualite import ControleQualiteEchoue, controler_lot
 
 
@@ -21,6 +21,16 @@ def preparer_lot(tmp_path, lignes, perimetre, source, run_id="r1") -> str:
 def compter(base: Path, table: str) -> int:
     with sqlite3.connect(base) as c:
         return c.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+
+def test_zone_nettoyee_en_csv_types_relus(tmp_path, lignes, perimetre, source):
+    dossier = Path(preparer_lot(tmp_path, lignes, perimetre, source))
+    analyses = lire_csv(dossier / "analyses.csv")
+    assert len(analyses) == len(lignes)
+    quantifies = [a for a in analyses if a["statut_resultat"] == "quantifie"]
+    assert quantifies and all(isinstance(a["valeur_numerique"], float) for a in quantifies)
+    assert all(a["valeur_numerique"] is None for a in analyses
+               if a["statut_resultat"] in ("inferieur_seuil", "qualitatif"))
 
 
 def test_lot_valide_accepte(tmp_path, lignes, perimetre, source):
@@ -42,6 +52,18 @@ def test_valeur_de_conformite_inconnue_bloque_le_lot(tmp_path, lignes, perimetre
         controler_lot(preparer_lot(tmp_path, lignes, perimetre, source))
 
 
+def test_ligne_incomplete_rejetee_conservee_avec_motif(tmp_path, lignes, perimetre, source):
+    lignes[0]["code_commune"] = None
+    base = tmp_path / "db.sqlite"
+    dossier = controler_lot(preparer_lot(tmp_path, lignes, perimetre, source), SEUILS_ECHANTILLON)
+    charger_lot(dossier, perimetre, base)
+    with sqlite3.connect(base) as c:
+        motif, brute = c.execute("SELECT motif, ligne_brute FROM rejets").fetchone()
+    assert motif == "champ_obligatoire_vide:code_commune"
+    assert json.loads(brute)["code_prelevement"] == lignes[0]["code_prelevement"]
+    assert compter(base, "fact_analyses_eau") == len(lignes) - 1
+
+
 def test_lot_rejete_jamais_charge(tmp_path, lignes, perimetre, source):
     lignes.append(dict(lignes[0]))
     dossier = preparer_lot(tmp_path, lignes, perimetre, source)
@@ -59,7 +81,6 @@ def test_chargement_idempotent(tmp_path, lignes, perimetre, source):
     assert premier == second
     assert compter(base, "fact_analyses_eau") == len(lignes)
     assert compter(base, "prelevements") == premier["nb_prelevements"]
-    assert compter(base, "journal_chargements") == 2
 
 
 def test_relance_applique_corrections_et_suppressions(tmp_path, lignes, perimetre, source):
@@ -82,8 +103,16 @@ def test_relance_applique_corrections_et_suppressions(tmp_path, lignes, perimetr
         assert {r[0] for r in c.execute("SELECT run_id FROM fact_analyses_eau")} == {"r2"}
 
 
-def test_indicateurs_publies(tmp_path, lignes, perimetre, source):
+def test_agregats_coherents_avec_le_detail(tmp_path, lignes, perimetre, source):
     base = tmp_path / "db.sqlite"
     charger_lot(controler_lot(preparer_lot(tmp_path, lignes, perimetre, source)), perimetre, base)
-    assert publier_indicateurs(base) == ["01_conformite_commune"]
-    assert compter(base, "ind_conformite_commune") >= 1
+    volumes = construire_agregats(base)
+    assert set(volumes) == {"agg_qualite_commune", "agg_parametres"}
+    with sqlite3.connect(base) as c:
+        total_commune = c.execute(
+            "SELECT SUM(nb_analyses) FROM agg_qualite_commune WHERE type_periode = 'total'"
+        ).fetchone()[0]
+        total_mois = c.execute(
+            "SELECT SUM(nb_analyses) FROM agg_parametres WHERE type_periode = 'mois'"
+        ).fetchone()[0]
+    assert total_commune == total_mois == len(lignes)

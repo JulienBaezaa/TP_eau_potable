@@ -1,4 +1,4 @@
-"""Tâche « nettoyer » : zone brute → zone nettoyée.
+"""Tâche « nettoyer » : zone brute → zone nettoyée (fichiers CSV).
 
 Transformations (justifiées dans docs/02_pipeline.md §4) :
   * normalisation des textes (espaces, chaînes vides → null) ;
@@ -11,6 +11,7 @@ Transformations (justifiées dans docs/02_pipeline.md §4) :
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import logging
@@ -44,11 +45,18 @@ CHAMPS_ANALYSE = (
 )
 
 FICHIERS = {
-    "analyses": "analyses.jsonl",
-    "prelevements": "prelevements.jsonl",
-    "prelevement_reseau": "prelevement_reseau.jsonl",
-    "rejets": "rejets.jsonl",
+    "analyses": "analyses.csv",
+    "prelevements": "prelevements.csv",
+    "prelevement_reseau": "prelevement_reseau.csv",
+    "rejets": "rejets.csv",
 }
+COLONNES_CSV = {
+    "analyses": ("cle_analyse", *CHAMPS_ANALYSE, "statut_resultat", "valeur_numerique", "seuil"),
+    "prelevements": (*CHAMPS_PRELEVEMENT, "date_prelevement", "date_jour", "mois"),
+    "prelevement_reseau": ("code_prelevement", "code_reseau", "nom_reseau", "debit"),
+    "rejets": ("motif", "ligne_brute"),
+}
+COLONNES_REELLES = {"resultat_numerique", "valeur_numerique", "seuil"}
 RESUME = "resume.json"
 
 STATUTS = ("quantifie", "inferieur_seuil", "superieur_seuil", "qualitatif", "non_mesure",
@@ -125,7 +133,8 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
         ligne = {k: normaliser_texte(v) for k, v in brute.items()}
         motif, quand = _motif_rejet(ligne, perimetre)
         if motif:
-            rejets.append({"motif": motif, "ligne": brute})
+            rejets.append({"motif": motif,
+                           "ligne_brute": json.dumps(brute, ensure_ascii=False)})
             continue
 
         statut, valeur, seuil = interpreter_resultat(
@@ -182,15 +191,22 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
     }
 
 
-def _ecrire_jsonl(chemin: Path, lignes: list[dict]) -> None:
-    with chemin.open("w", encoding="utf-8") as f:
-        for l in lignes:
-            f.write(json.dumps(l, ensure_ascii=False) + "\n")
+def _ecrire_csv(chemin: Path, colonnes: tuple[str, ...], lignes: list[dict]) -> None:
+    """CSV UTF-8, séparateur « , » ; une valeur absente est une cellule vide."""
+    with chemin.open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=colonnes, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(lignes)
 
 
-def lire_jsonl(chemin: Path) -> list[dict]:
-    with chemin.open(encoding="utf-8") as f:
-        return [json.loads(l) for l in f if l.strip()]
+def lire_csv(chemin: Path) -> list[dict]:
+    """Relit un CSV de la zone nettoyée : cellule vide → None, réels typés."""
+    with chemin.open(encoding="utf-8", newline="") as f:
+        return [
+            {k: (None if v == "" else float(v) if k in COLONNES_REELLES else v)
+             for k, v in l.items()}
+            for l in csv.DictReader(f)
+        ]
 
 
 def nettoyer_lot(
@@ -207,7 +223,7 @@ def nettoyer_lot(
     cible = zone_nettoyee / source.relative_to(zone_brute)
     cible.mkdir(parents=True, exist_ok=True)
     for jeu, fichier in FICHIERS.items():
-        _ecrire_jsonl(cible / fichier, resultat[jeu])
+        _ecrire_csv(cible / fichier, COLONNES_CSV[jeu], resultat[jeu])
     resume = {**resultat["resume"], "run_id": manifeste["run_id"],
               "count_annonce": manifeste["count_annonce"], "lot_brut": str(source)}
     (cible / RESUME).write_text(json.dumps(resume, ensure_ascii=False, indent=2),

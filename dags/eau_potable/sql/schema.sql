@@ -71,15 +71,22 @@ CREATE TABLE IF NOT EXISTS rejets (
     ligne_brute       TEXT NOT NULL  -- JSON
 );
 
-CREATE TABLE IF NOT EXISTS journal_chargements (
-    run_id            TEXT NOT NULL,
-    charge_le_utc     TEXT NOT NULL,
-    code_departement  TEXT NOT NULL,
-    date_min          TEXT NOT NULL,
-    date_max          TEXT NOT NULL,
-    nb_analyses       INTEGER NOT NULL,
-    nb_prelevements   INTEGER NOT NULL,
-    nb_liens_reseau   INTEGER NOT NULL,
-    nb_rejets         INTEGER NOT NULL,
-    rapport_qualite   TEXT NOT NULL  -- JSON
+-- 1 ligne = 1 exécution du DAG, réussie ou non (écrite même en cas d'échec).
+CREATE TABLE IF NOT EXISTS run_audit (
+    run_id                  TEXT PRIMARY KEY,
+    debut_utc               TEXT,
+    fin_utc                 TEXT NOT NULL,
+    code_departement        TEXT NOT NULL,
+    date_min                TEXT NOT NULL,
+    date_max                TEXT NOT NULL,
+    statut                  TEXT NOT NULL CHECK (statut IN ('succes', 'echec')),
+    tache_en_echec          TEXT,
+    statut_qualite          TEXT,  -- accepte / rejete / NULL si non évalué
+    controles_en_echec      TEXT,  -- noms des contrôles critiques en échec
+    nb_lignes_annoncees     INTEGER,  -- count de l'API
+    nb_lignes_extraites     INTEGER,
+    nb_lignes_transformees  INTEGER,
+    nb_lignes_rejetees      INTEGER,
+    nb_lignes_chargees      INTEGER,
+    etats_taches            TEXT NOT NULL  -- JSON {tâche: état}
 );

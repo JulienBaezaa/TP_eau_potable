@@ -2,3 +2,7 @@
 -r requirements.txt
 pytest>=8
 ruff>=0.6
+# Notebook de réponses aux questions (notebooks/reponses_questions.ipynb)
+pandas>=2.3
+matplotlib>=3.9
+jupyter>=1.1

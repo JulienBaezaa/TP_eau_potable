@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from eau_potable.config import SEUILS, SeuilsQualite
-from eau_potable.nettoyage import FICHIERS, RESUME, lire_jsonl
+from eau_potable.nettoyage import FICHIERS, RESUME, lire_csv
 
 log = logging.getLogger(__name__)
 
@@ -69,6 +69,9 @@ def evaluer(
         Controle("volume_egal_count_api", CRITIQUE,
                  resume["nb_lignes_brutes"] == resume["count_annonce"],
                  resume["nb_lignes_brutes"], f"= {resume['count_annonce']}"),
+        Controle("coherence_brut_transforme_rejete", CRITIQUE,
+                 resume["nb_lignes_brutes"] == nb + resume["nb_rejets"],
+                 f"{nb} + {resume['nb_rejets']}", f"= {resume['nb_lignes_brutes']}"),
         Controle("taux_rejet_pct", CRITIQUE, taux_rejet <= seuils.taux_rejet_max_pct,
                  taux_rejet, f"<= {seuils.taux_rejet_max_pct}"),
         Controle("unicite_cle_analyse", CRITIQUE, doublons == 0, doublons, "0 doublon"),
@@ -97,8 +100,8 @@ def controler_lot(dossier_nettoye: str, seuils: SeuilsQualite = SEUILS) -> str:
     resume = json.loads((dossier / RESUME).read_text(encoding="utf-8"))
     controles = evaluer(
         resume,
-        lire_jsonl(dossier / FICHIERS["analyses"]),
-        lire_jsonl(dossier / FICHIERS["prelevements"]),
+        lire_csv(dossier / FICHIERS["analyses"]),
+        lire_csv(dossier / FICHIERS["prelevements"]),
         seuils,
     )
     echecs = [c for c in controles if not c.ok and c.niveau == CRITIQUE]
