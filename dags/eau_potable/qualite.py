@@ -5,8 +5,7 @@ Deux moteurs, un seul rapport (rapport_qualite.json) :
     (count API, brut = transformé + rejeté, taux de rejet, attributs de prélèvement),
     qui ne portent pas sur les colonnes d'une table ;
   * Great Expectations (validation_gx) : contrôles PAR COLONNE des CSV nettoyés
-    (unicité, valeurs non nulles, domaines de valeurs, taux via « mostly »),
-    avec un rapport HTML (Data Docs) dans <lot>/data_docs/.
+    (unicité, valeurs non nulles, domaines de valeurs, taux via « mostly »).
 
 Deux niveaux :
   * critique : le lot n'est PAS chargé, la tâche échoue (la base garde
@@ -74,9 +73,9 @@ def controler_lot(dossier_nettoye: str, seuils: SeuilsQualite = SEUILS) -> str:
     """Évalue le lot, écrit le rapport et échoue si un contrôle critique échoue."""
     dossier = Path(dossier_nettoye)
     resume = json.loads((dossier / RESUME).read_text(encoding="utf-8"))
-    gx_resultat = validation_gx.valider_zone_nettoyee(dossier, seuils)
     controles = evaluer(resume, seuils) + [
-        Controle(**c, outil=validation_gx.OUTIL) for c in gx_resultat["controles"]
+        Controle(**c, outil=validation_gx.OUTIL)
+        for c in validation_gx.valider_zone_nettoyee(dossier, seuils)
     ]
     echecs = [c for c in controles if not c.ok and c.niveau == CRITIQUE]
     alertes = [c for c in controles if not c.ok and c.niveau == AVERTISSEMENT]
@@ -84,7 +83,6 @@ def controler_lot(dossier_nettoye: str, seuils: SeuilsQualite = SEUILS) -> str:
         "run_id": resume["run_id"],
         "statut": "rejete" if echecs else "accepte",
         "controles": [asdict(c) for c in controles],
-        "data_docs": gx_resultat["data_docs"],
     }
     (dossier / RAPPORT).write_text(json.dumps(rapport, ensure_ascii=False, indent=2),
                                    encoding="utf-8")

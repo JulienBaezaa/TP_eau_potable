@@ -33,7 +33,7 @@ distribuée (API Hub'Eau), les fiabilise et produit des indicateurs territoriaux
 │       ├── extraction.py        # vérifier la source, extraire en zone brute
 │       ├── nettoyage.py         # zone brute → zone nettoyée
 │       ├── qualite.py           # contrôles critiques / avertissements (volumes, cohérence)
-│       ├── validation_gx.py     # contrôles par colonne avec Great Expectations + Data Docs
+│       ├── validation_gx.py     # contrôles par colonne avec Great Expectations
 │       ├── chargement.py        # zone nettoyée → SQLite (idempotent)
 │       ├── agregats.py          # tables agg_* depuis sql/agregats/
 │       ├── audit.py             # table run_audit (aussi en cas d'échec)
