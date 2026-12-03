@@ -45,7 +45,7 @@ des DAG par `dags/.airflowignore`.
 | `verifier_source` | `extraction.verifier_source` | périmètre → `count` | périmètre invalide (6 à 12 mois, 1 département), source injoignable, `count = 0` | 2, toutes les 30 s |
 | `extraire_brut` | `extraction.extraire_brut` | API → `data/raw/<lot>/page_NNNN.json` + `manifest.json` | 4xx, 5xx persistants, `count` qui change entre pages, `Σ lignes ≠ count` | 2 |
 | `nettoyer` | `nettoyage.nettoyer_lot` | lot brut → `data/clean/<lot>/*.csv` + `resume.json` | lot brut illisible | 0 (déterministe) |
-| `controler_qualite` | `qualite.controler_lot` | lot nettoyé → `rapport_qualite.json` | un contrôle **critique** échoue (§5) | 0 (déterministe) |
+| `controler_qualite` | `qualite.controler_lot` + `validation_gx` | lot nettoyé → `rapport_qualite.json` + `data_docs/` (Great Expectations) | un contrôle **critique** échoue (§5) | 0 (déterministe) |
 | `charger_sqlite` | `chargement.charger_lot` | lot validé → base SQLite + `chargement.json` | lot non accepté, volumes en base ≠ lot, erreur SQL (rollback) | 2 |
 | `construire_agregats` | `agregats.construire_agregats` | base → `agg_qualite_commune`, `agg_parametres` | erreur SQL (rollback), table agrégée vide | 2 |
 | `auditer_execution` | `audit.enregistrer_audit` | états des tâches + fichiers du lot → `run_audit` | une tâche amont a échoué (après avoir écrit l'audit) | 0 |
@@ -84,18 +84,24 @@ Résultat sur le périmètre réel : 22 037 quantifiés, 44 078 inférieurs au s
 
 ## 5. Contrôles de qualité
 
-| Contrôle | Niveau | Règle |
-|---|---|---|
-| `lot_non_vide` | critique | au moins 1 analyse |
-| `volume_egal_count_api` | critique | lignes brutes = `count` annoncé |
-| `coherence_brut_transforme_rejete` | critique | lignes brutes = lignes transformées + lignes rejetées |
-| `taux_rejet_pct` | critique | ≤ 1 % (`EAU_TAUX_REJET_MAX_PCT`) |
-| `unicite_cle_analyse` | critique | 0 doublon de `cle_analyse` |
-| `domaine_conformite` | critique | valeurs dans {C, N, D, S, vide} |
-| `attributs_prelevement_constants` | critique | date, commune et conformité identiques sur toutes les lignes d'un prélèvement |
-| `domaine_type_parametre` / `domaine_lieu_analyse` | critique | {N, O} / {T, L} |
-| `taux_resultat_non_interprete_pct` | critique | ≤ 0,5 % de `inconnu` (nouveau format de résultat) |
-| `taux_non_mesure_pct` | avertissement | ≤ 1 % de « N.M. » |
+Deux moteurs alimentent le même `rapport_qualite.json` (champ `outil`). La mise en place de
+Great Expectations est détaillée dans [04_great_expectations.md](04_great_expectations.md).
+
+| Contrôle | Outil | Niveau | Règle |
+|---|---|---|---|
+| `volume_egal_count_api` | Python | critique | lignes brutes = `count` annoncé |
+| `coherence_brut_transforme_rejete` | Python | critique | lignes brutes = lignes transformées + lignes rejetées |
+| `taux_rejet_pct` | Python | critique | ≤ 1 % (`EAU_TAUX_REJET_MAX_PCT`) |
+| `attributs_prelevement_constants` | Python | critique | date, commune et conformité identiques sur toutes les lignes d'un prélèvement |
+| `lot_non_vide` | GX | critique | au moins 1 analyse |
+| `unicite_cle_analyse` | GX | critique | 0 doublon de `cle_analyse` |
+| `champs_obligatoires_analyse` | GX | critique | clé, unité et codes non vides |
+| `domaine_type_parametre` / `domaine_lieu_analyse` | GX | critique | {N, O} / {T, L} |
+| `domaine_statut_resultat` | GX | critique | une des 6 valeurs de `statut_resultat` |
+| `taux_resultat_non_interprete_pct` | GX | critique | ≤ 0,5 % de `inconnu` (`mostly = 0.995`) |
+| `taux_non_mesure_pct` | GX | avertissement | ≤ 1 % de « N.M. » (`mostly = 0.99`) |
+| `unicite_code_prelevement` / `date_prelevement_renseignee` / `format_mois` | GX | critique | grain du fichier `prelevements.csv` |
+| `domaine_conformite` | GX | critique | valeurs dans {C, N, D, S, vide} |
 
 Un contrôle critique en échec arrête le DAG **avant** le chargement : la base garde son état
 précédent, cohérent. Le rapport est conservé dans tous les cas, et `run_audit` enregistre le
