@@ -142,6 +142,26 @@ puis échoue si l'exécution a échoué : le DAG reste rouge et le motif est dan
 
 Revenir à la configuration normale : `docker compose up -d --force-recreate`.
 
+### API Hub'Eau en panne : mode rejeu
+
+Hub'Eau connaît des coupures réelles (observées le 2026-12-03). Le DAG a un paramètre
+**`rejouer_dernier_lot_brut`** (case à cocher dans le formulaire *Trigger* de l'interface) :
+
+* `verifier_source` et `extraire_brut` **n'appellent pas l'API** ; le dernier lot brut téléchargé
+  depuis l'API est copié dans le dossier de l'exécution, avec `source: "rejeu"` et `rejeu_de` dans
+  son manifeste ;
+* nettoyage, contrôles qualité, chargement, agrégats et audit s'exécutent **normalement** ;
+* `run_audit.source_donnees` vaut `rejeu:<run_id d'origine>` (sinon `api`) : on ne confond jamais
+  des données rejouées avec une extraction fraîche ;
+* sans lot brut disponible, l'exécution échoue immédiatement avec un message explicite.
+
+Le paramètre est **désactivé par défaut** : le scénario « source indisponible » échoue toujours,
+comme l'exige l'énoncé. Testé le 2026-12-03 avec `HUBEAU_BASE_URL=https://url-invalide.example` :
+7 tâches vertes, 69 182 analyses.
+
+En ligne de commande :
+`docker exec tp-eau-airflow airflow dags trigger qualite_eau_potable -c '{"rejouer_dernier_lot_brut": true}'`
+
 ## 8. Exploitation
 
 | Besoin | Commande |

@@ -23,8 +23,8 @@ log = logging.getLogger(__name__)
 
 COLONNES = (
     "run_id", "debut_utc", "fin_utc", "code_departement", "date_min", "date_max", "statut",
-    "tache_en_echec", "statut_qualite", "controles_en_echec", "nb_lignes_annoncees",
-    "nb_lignes_extraites", "nb_lignes_transformees", "nb_lignes_rejetees",
+    "source_donnees", "tache_en_echec", "statut_qualite", "controles_en_echec",
+    "nb_lignes_annoncees", "nb_lignes_extraites", "nb_lignes_transformees", "nb_lignes_rejetees",
     "nb_lignes_chargees", "etats_taches",
 )
 
@@ -67,6 +67,11 @@ def construire_audit(
         "date_min": perimetre.date_min.isoformat(),
         "date_max": perimetre.date_max.isoformat(),
         "statut": "echec" if en_echec else "succes",
+        "source_donnees": (
+            None if not manifeste
+            else f"rejeu:{manifeste['rejeu_de']}" if manifeste.get("source") == "rejeu"
+            else "api"
+        ),
         "tache_en_echec": premiere_erreur,
         "statut_qualite": rapport.get("statut"),
         "controles_en_echec": ", ".join(controles_ko) or None,

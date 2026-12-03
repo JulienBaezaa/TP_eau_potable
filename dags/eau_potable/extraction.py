@@ -108,6 +108,7 @@ def extraire_brut(
 
     manifeste = {
         "run_id": run_id,
+        "source": "api",
         "perimetre": {
             "code_departement": perimetre.code_departement,
             "date_min": perimetre.date_min.isoformat(),
@@ -127,6 +128,64 @@ def extraire_brut(
     shutil.rmtree(dossier, ignore_errors=True)
     tmp.rename(dossier)
     log.info("Lot brut écrit : %s (%d lignes, %d pages)", dossier, nb_lignes, len(pages_meta))
+    return str(dossier)
+
+
+class AucunLotBrut(RuntimeError):
+    """Mode rejeu demandé, mais aucun lot brut complet n'existe pour le périmètre."""
+
+
+def dernier_lot_brut(
+    perimetre: Perimetre = PERIMETRE,
+    zone_brute: Path = STOCKAGE.zone_brute,
+    exclure_run: str | None = None,
+) -> Path:
+    """Lot brut complet (manifeste présent, issu de l'API) le plus récent du périmètre."""
+    dossier_perimetre = (zone_brute / identifiant_lot(perimetre, "x")).parent
+    exclu = identifiant_lot(perimetre, exclure_run).split("/")[-1] if exclure_run else None
+    candidats = []
+    for lot in dossier_perimetre.glob("*"):
+        if lot.name.endswith(".tmp") or lot.name == exclu or not (lot / MANIFESTE).exists():
+            continue
+        manifeste = json.loads((lot / MANIFESTE).read_text(encoding="utf-8"))
+        if manifeste.get("source", "api") == "api":
+            candidats.append((manifeste["fin_utc"], lot))
+    if not candidats:
+        raise AucunLotBrut(
+            f"Aucun lot brut téléchargé pour le périmètre dans {dossier_perimetre} : "
+            "lancez d'abord une exécution normale (API disponible)."
+        )
+    return max(candidats)[1]
+
+
+def rejouer_lot_brut(
+    run_id: str,
+    perimetre: Perimetre = PERIMETRE,
+    zone_brute: Path = STOCKAGE.zone_brute,
+) -> str:
+    """Copie le dernier lot brut dans le dossier de cette exécution, sans appeler l'API.
+
+    Le manifeste copié indique la source (« rejeu ») et le lot d'origine : la
+    traçabilité est conservée jusqu'à run_audit.
+    """
+    origine = dernier_lot_brut(perimetre, zone_brute, exclure_run=run_id)
+    dossier = zone_brute / identifiant_lot(perimetre, run_id)
+    tmp = dossier.with_name(dossier.name + ".tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    shutil.copytree(origine, tmp)
+    manifeste = json.loads((tmp / MANIFESTE).read_text(encoding="utf-8"))
+    manifeste.update({
+        "run_id": run_id,
+        "source": "rejeu",
+        "rejeu_de": manifeste["run_id"],
+        "rejeu_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    })
+    (tmp / MANIFESTE).write_text(json.dumps(manifeste, ensure_ascii=False, indent=2),
+                                 encoding="utf-8")
+    shutil.rmtree(dossier, ignore_errors=True)
+    tmp.rename(dossier)
+    log.warning("MODE REJEU : API non appelée, lot %s rejoué (%d lignes extraites le %s)",
+                manifeste["rejeu_de"], manifeste["nb_lignes_recues"], manifeste["fin_utc"])
     return str(dossier)
 
 

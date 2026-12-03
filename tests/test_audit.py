@@ -27,6 +27,7 @@ def test_audit_succes_trace_les_volumes(tmp_path, lignes, perimetre, source):
     a = construire_audit("r1", dict.fromkeys(TACHES, "success"), TACHES,
                          perimetre=perimetre, **zones(tmp_path))
     assert a["statut"] == "succes" and a["statut_qualite"] == "accepte"
+    assert a["source_donnees"] == "api"
     assert (a["nb_lignes_extraites"], a["nb_lignes_transformees"],
             a["nb_lignes_rejetees"], a["nb_lignes_chargees"]) == (5, 4, 1, 4)
     enregistrer_audit(a, tmp_path / "db.sqlite")
@@ -62,3 +63,18 @@ def test_audit_source_indisponible_sans_fichiers(tmp_path, perimetre):
     a = construire_audit("r9", etats, TACHES, perimetre=perimetre, **zones(tmp_path))
     assert a["tache_en_echec"] == "verifier_source"
     assert a["nb_lignes_extraites"] is None and a["statut_qualite"] is None
+    assert a["source_donnees"] is None
+
+
+def test_migration_ajoute_source_donnees_aux_bases_existantes(tmp_path):
+    import sqlite3 as sq
+
+    from eau_potable.chargement import connecter
+
+    base = tmp_path / "ancienne.db"
+    with sq.connect(base) as c:
+        c.execute("CREATE TABLE run_audit (run_id TEXT PRIMARY KEY)")
+    conn = connecter(base)
+    colonnes = {r[1] for r in conn.execute("PRAGMA table_info(run_audit)")}
+    conn.close()
+    assert "source_donnees" in colonnes
