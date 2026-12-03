@@ -1,33 +1,35 @@
 """Tâche « contrôler la qualité » : bloque le chargement si le lot est douteux.
 
+Deux moteurs, un seul rapport (rapport_qualite.json) :
+  * Python (ce module) : contrôles de volumes et de cohérence ENTRE fichiers
+    (count API, brut = transformé + rejeté, taux de rejet, attributs de prélèvement),
+    qui ne portent pas sur les colonnes d'une table ;
+  * Great Expectations (validation_gx) : contrôles PAR COLONNE des CSV nettoyés
+    (unicité, valeurs non nulles, domaines de valeurs, taux via « mostly »),
+    avec un rapport HTML (Data Docs) dans <lot>/data_docs/.
+
 Deux niveaux :
   * critique : le lot n'est PAS chargé, la tâche échoue (la base garde
     l'état précédent, qui reste cohérent) ;
   * avertissement : consigné dans le rapport, sans bloquer.
-Le rapport est écrit en zone nettoyée (rapport_qualite.json) dans les deux cas.
+Le rapport est écrit en zone nettoyée dans les deux cas.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from eau_potable import validation_gx
 from eau_potable.config import SEUILS, SeuilsQualite
-from eau_potable.nettoyage import FICHIERS, RESUME, lire_csv
+from eau_potable.nettoyage import RESUME
 
 log = logging.getLogger(__name__)
 
 RAPPORT = "rapport_qualite.json"
 CRITIQUE, AVERTISSEMENT = "critique", "avertissement"
-
-VALEURS_CONFORMITE = {"C", "N", "D", "S", None}
-CHAMPS_CONFORMITE = (
-    "conformite_limites_bact_prelevement", "conformite_limites_pc_prelevement",
-    "conformite_references_bact_prelevement", "conformite_references_pc_prelevement",
-)
 
 
 class ControleQualiteEchoue(RuntimeError):
@@ -41,31 +43,18 @@ class Controle:
     ok: bool
     mesure: object
     attendu: str
+    outil: str = "python"
 
 
 def _pct(n: int, total: int) -> float:
     return round(100 * n / total, 3) if total else 0.0
 
 
-def evaluer(
-    resume: dict, analyses: list[dict], prelevements: list[dict],
-    seuils: SeuilsQualite = SEUILS,
-) -> list[Controle]:
+def evaluer(resume: dict, seuils: SeuilsQualite = SEUILS) -> list[Controle]:
+    """Contrôles de volumes et de cohérence, calculés sur resume.json."""
     nb = resume["nb_analyses"]
-    statuts = resume["statuts_resultat"]
-    doublons = sum(n - 1 for n in Counter(a["cle_analyse"] for a in analyses).values() if n > 1)
-    conformites_inconnues = sorted({
-        str(p[c]) for p in prelevements for c in CHAMPS_CONFORMITE
-        if p[c] not in VALEURS_CONFORMITE
-    })
-    types_inconnus = sorted({str(a["code_type_parametre"]) for a in analyses} - {"N", "O"})
-    lieux_inconnus = sorted({str(a["code_lieu_analyse"]) for a in analyses} - {"T", "L"})
     taux_rejet = _pct(resume["nb_rejets"], resume["nb_lignes_brutes"])
-    taux_inconnu = _pct(statuts["inconnu"], nb)
-    taux_non_mesure = _pct(statuts["non_mesure"], nb)
-
     return [
-        Controle("lot_non_vide", CRITIQUE, nb > 0, nb, "> 0 analyse"),
         Controle("volume_egal_count_api", CRITIQUE,
                  resume["nb_lignes_brutes"] == resume["count_annonce"],
                  resume["nb_lignes_brutes"], f"= {resume['count_annonce']}"),
@@ -74,23 +63,10 @@ def evaluer(
                  f"{nb} + {resume['nb_rejets']}", f"= {resume['nb_lignes_brutes']}"),
         Controle("taux_rejet_pct", CRITIQUE, taux_rejet <= seuils.taux_rejet_max_pct,
                  taux_rejet, f"<= {seuils.taux_rejet_max_pct}"),
-        Controle("unicite_cle_analyse", CRITIQUE, doublons == 0, doublons, "0 doublon"),
-        Controle("domaine_conformite", CRITIQUE, not conformites_inconnues,
-                 conformites_inconnues, "valeurs dans {C, N, D, S, vide}"),
         Controle("attributs_prelevement_constants", CRITIQUE,
                  resume["nb_prelevements_attributs_incoherents"] == 0,
                  resume["nb_prelevements_attributs_incoherents"],
                  "0 prélèvement aux attributs divergents"),
-        Controle("domaine_type_parametre", CRITIQUE, not types_inconnus, types_inconnus,
-                 "valeurs dans {N, O}"),
-        Controle("domaine_lieu_analyse", CRITIQUE, not lieux_inconnus, lieux_inconnus,
-                 "valeurs dans {T, L}"),
-        Controle("taux_resultat_non_interprete_pct", CRITIQUE,
-                 taux_inconnu <= seuils.taux_statut_inconnu_max_pct, taux_inconnu,
-                 f"<= {seuils.taux_statut_inconnu_max_pct}"),
-        Controle("taux_non_mesure_pct", AVERTISSEMENT,
-                 taux_non_mesure <= seuils.taux_non_mesure_alerte_pct, taux_non_mesure,
-                 f"<= {seuils.taux_non_mesure_alerte_pct}"),
     ]
 
 
@@ -98,24 +74,23 @@ def controler_lot(dossier_nettoye: str, seuils: SeuilsQualite = SEUILS) -> str:
     """Évalue le lot, écrit le rapport et échoue si un contrôle critique échoue."""
     dossier = Path(dossier_nettoye)
     resume = json.loads((dossier / RESUME).read_text(encoding="utf-8"))
-    controles = evaluer(
-        resume,
-        lire_csv(dossier / FICHIERS["analyses"]),
-        lire_csv(dossier / FICHIERS["prelevements"]),
-        seuils,
-    )
+    gx_resultat = validation_gx.valider_zone_nettoyee(dossier, seuils)
+    controles = evaluer(resume, seuils) + [
+        Controle(**c, outil=validation_gx.OUTIL) for c in gx_resultat["controles"]
+    ]
     echecs = [c for c in controles if not c.ok and c.niveau == CRITIQUE]
     alertes = [c for c in controles if not c.ok and c.niveau == AVERTISSEMENT]
     rapport = {
         "run_id": resume["run_id"],
         "statut": "rejete" if echecs else "accepte",
         "controles": [asdict(c) for c in controles],
+        "data_docs": gx_resultat["data_docs"],
     }
     (dossier / RAPPORT).write_text(json.dumps(rapport, ensure_ascii=False, indent=2),
                                    encoding="utf-8")
     for c in controles:
-        log.log(logging.INFO if c.ok else logging.WARNING, "%-35s %-13s ok=%s mesure=%s (%s)",
-                c.nom, c.niveau, c.ok, c.mesure, c.attendu)
+        log.log(logging.INFO if c.ok else logging.WARNING, "%-35s %-13s %-18s ok=%s mesure=%s (%s)",
+                c.nom, c.niveau, c.outil, c.ok, c.mesure, c.attendu)
     for c in alertes:
         log.warning("Avertissement qualité : %s = %s (attendu %s)", c.nom, c.mesure, c.attendu)
     if echecs:

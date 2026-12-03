@@ -1,3 +1,5 @@
 # Dépendances du code métier (exploration + tâches du DAG).
 # Airflow lui-même est fourni par l'image Docker apache/airflow:3.4.0 (qui inclut requests).
 requests>=2.31
+# Contrôles qualité par colonne de la zone nettoyée (dags/eau_potable/validation_gx.py).
+great_expectations>=1.5,<2

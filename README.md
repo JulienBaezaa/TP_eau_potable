@@ -32,7 +32,8 @@ distribuée (API Hub'Eau), les fiabilise et produit des indicateurs territoriaux
 │       ├── hubeau_client.py     # HTTP : retries, pagination
 │       ├── extraction.py        # vérifier la source, extraire en zone brute
 │       ├── nettoyage.py         # zone brute → zone nettoyée
-│       ├── qualite.py           # contrôles critiques / avertissements
+│       ├── qualite.py           # contrôles critiques / avertissements (volumes, cohérence)
+│       ├── validation_gx.py     # contrôles par colonne avec Great Expectations + Data Docs
 │       ├── chargement.py        # zone nettoyée → SQLite (idempotent)
 │       ├── agregats.py          # tables agg_* depuis sql/agregats/
 │       ├── audit.py             # table run_audit (aussi en cas d'échec)
@@ -48,6 +49,7 @@ distribuée (API Hub'Eau), les fiabilise et produit des indicateurs territoriaux
 │   └── exemple_reponse_api.json # réponse brute de l'API (5 lignes)
 ├── docs/
 │   ├── 01_source_donnees.md     # grain, clés, pagination, dictionnaire des champs, Q1 à Q4
+│   ├── 04_great_expectations.md # mise en place de Great Expectations (mots-clés)
 │   └── exploration_stats.json   # statistiques produites par explore_api.py
 └── requirements.txt
 ```
