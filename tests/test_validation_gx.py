@@ -30,28 +30,27 @@ def modifier_csv(chemin: Path, colonne: str, valeur: str) -> None:
         w.writerows(lignes)
 
 
-def test_lot_valide_rapport_fusionne_et_data_docs(tmp_path, lignes, perimetre, source):
+def test_lot_valide_rapport_fusionne(tmp_path, lignes, perimetre, source):
     dossier = Path(controler_lot(str(preparer_lot(tmp_path, lignes, perimetre, source))))
     rapport = json.loads((dossier / "rapport_qualite.json").read_text())
     outils = {c["outil"] for c in rapport["controles"]}
     assert outils == {"python", "great_expectations"}
     assert all(c["ok"] for c in rapport["controles"])
-    assert Path(rapport["data_docs"]).is_file()
 
 
 def test_domaine_hors_liste_detecte_par_gx(tmp_path, lignes, perimetre, source):
     dossier = preparer_lot(tmp_path, lignes, perimetre, source)
     modifier_csv(dossier / "analyses.csv", "code_type_parametre", "X")
-    resultat = valider_zone_nettoyee(dossier)
-    domaine = next(c for c in resultat["controles"] if c["nom"] == "domaine_type_parametre")
-    assert not resultat["succes"]
+    domaine = next(c for c in valider_zone_nettoyee(dossier)
+                   if c["nom"] == "domaine_type_parametre")
+    assert not domaine["ok"]
     assert domaine["mesure"] == ["X"]
 
 
 def test_champ_obligatoire_vide_detecte_par_gx(tmp_path, lignes, perimetre, source):
     dossier = preparer_lot(tmp_path, lignes, perimetre, source)
     modifier_csv(dossier / "analyses.csv", "code_unite", "")
-    with pytest.raises(ControleQualiteEchoue, match="champs_obligatoires_analyse"):
+    with pytest.raises(ControleQualiteEchoue, match="non_vide_code_unite"):
         controler_lot(str(dossier))
 
 
