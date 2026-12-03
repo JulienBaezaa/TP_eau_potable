@@ -1,2 +1,3 @@
-# Partie 1 (exploration). Les dépendances Airflow seront ajoutées en partie 2.
+# Dépendances du code métier (exploration + tâches du DAG).
+# Airflow lui-même est fourni par l'image Docker apache/airflow:3.4.0 (qui inclut requests).
 requests>=2.31
