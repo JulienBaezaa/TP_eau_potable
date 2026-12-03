@@ -1,0 +1,4 @@
+# Tests locaux du paquet dags/eau_potable (Airflow tourne dans Docker, voir docker-compose.yml).
+-r requirements.txt
+pytest>=8
+ruff>=0.6

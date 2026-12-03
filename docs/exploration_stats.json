@@ -136,8 +136,8 @@
   "extraction": {
     "count_annonce": 69182,
     "nb_pages": 14,
-    "duree_s": 20.3,
-    "date_extraction_utc": "2026-12-03T08:08:59+00:00"
+    "duree_s": 23.6,
+    "date_extraction_utc": "2026-12-03T08:44:17+00:00"
   },
   "volumetrie": {
     "nb_lignes_recues": 69182,

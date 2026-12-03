@@ -1,0 +1,89 @@
+import json
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from conftest import FausseSession, pages_api
+from eau_potable.chargement import charger_lot
+from eau_potable.extraction import extraire_brut
+from eau_potable.indicateurs import publier_indicateurs
+from eau_potable.nettoyage import nettoyer_lot
+from eau_potable.qualite import ControleQualiteEchoue, controler_lot
+
+
+def preparer_lot(tmp_path, lignes, perimetre, source, run_id="r1") -> str:
+    brut = extraire_brut(run_id, perimetre, source, tmp_path / "raw",
+                         session=FausseSession(pages_api(lignes, 2)))
+    return nettoyer_lot(brut, perimetre, tmp_path / "raw", tmp_path / "clean")
+
+
+def compter(base: Path, table: str) -> int:
+    with sqlite3.connect(base) as c:
+        return c.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+
+def test_lot_valide_accepte(tmp_path, lignes, perimetre, source):
+    dossier = controler_lot(preparer_lot(tmp_path, lignes, perimetre, source))
+    rapport = json.loads((Path(dossier) / "rapport_qualite.json").read_text())
+    assert rapport["statut"] == "accepte"
+
+
+def test_doublon_de_cle_bloque_le_lot(tmp_path, lignes, perimetre, source):
+    lignes.append(dict(lignes[0]))
+    with pytest.raises(ControleQualiteEchoue, match="unicite_cle_analyse"):
+        controler_lot(preparer_lot(tmp_path, lignes, perimetre, source))
+
+
+def test_valeur_de_conformite_inconnue_bloque_le_lot(tmp_path, lignes, perimetre, source):
+    for l in lignes:
+        l["conformite_limites_bact_prelevement"] = "X"
+    with pytest.raises(ControleQualiteEchoue, match="domaine_conformite"):
+        controler_lot(preparer_lot(tmp_path, lignes, perimetre, source))
+
+
+def test_lot_rejete_jamais_charge(tmp_path, lignes, perimetre, source):
+    lignes.append(dict(lignes[0]))
+    dossier = preparer_lot(tmp_path, lignes, perimetre, source)
+    with pytest.raises(ControleQualiteEchoue):
+        controler_lot(dossier)
+    with pytest.raises(RuntimeError, match="non validé"):
+        charger_lot(dossier, perimetre, tmp_path / "db.sqlite")
+
+
+def test_chargement_idempotent(tmp_path, lignes, perimetre, source):
+    base = tmp_path / "db.sqlite"
+    dossier = controler_lot(preparer_lot(tmp_path, lignes, perimetre, source))
+    premier = charger_lot(dossier, perimetre, base)
+    second = charger_lot(dossier, perimetre, base)
+    assert premier == second
+    assert compter(base, "fact_analyses_eau") == len(lignes)
+    assert compter(base, "prelevements") == premier["nb_prelevements"]
+    assert compter(base, "journal_chargements") == 2
+
+
+def test_relance_applique_corrections_et_suppressions(tmp_path, lignes, perimetre, source):
+    base = tmp_path / "db.sqlite"
+    charger_lot(controler_lot(preparer_lot(tmp_path, lignes, perimetre, source, "r1")),
+                perimetre, base)
+    retiree = lignes.pop()
+    lignes[0]["resultat_alphanumerique"] = "9,9"
+    charger_lot(controler_lot(preparer_lot(tmp_path, lignes, perimetre, source, "r2")),
+                perimetre, base)
+    with sqlite3.connect(base) as c:
+        assert c.execute("SELECT COUNT(*) FROM fact_analyses_eau").fetchone()[0] == len(lignes)
+        assert c.execute(
+            "SELECT COUNT(*) FROM fact_analyses_eau WHERE code_prelevement = ? "
+            "AND code_parametre = ? AND code_lieu_analyse = ?",
+            (retiree["code_prelevement"], retiree["code_parametre"],
+             retiree["code_lieu_analyse"]),
+        ).fetchone()[0] == 0
+        assert 9.9 in {r[0] for r in c.execute("SELECT valeur_numerique FROM fact_analyses_eau")}
+        assert {r[0] for r in c.execute("SELECT run_id FROM fact_analyses_eau")} == {"r2"}
+
+
+def test_indicateurs_publies(tmp_path, lignes, perimetre, source):
+    base = tmp_path / "db.sqlite"
+    charger_lot(controler_lot(preparer_lot(tmp_path, lignes, perimetre, source)), perimetre, base)
+    assert publier_indicateurs(base) == ["01_conformite_commune"]
+    assert compter(base, "ind_conformite_commune") >= 1

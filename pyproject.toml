@@ -1,0 +1,14 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["dags", "tests"]
+
+[tool.ruff]
+line-length = 100
+src = ["dags", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+ignore = ["E741"]  # « l » pour « ligne » : convention du projet
+
+[tool.ruff.lint.isort]
+known-first-party = ["eau_potable", "conftest"]

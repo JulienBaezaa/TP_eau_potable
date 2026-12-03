@@ -1,0 +1,31 @@
+# Airflow local en un seul conteneur (« airflow standalone ») : suffisant pour le TP,
+# PAS une configuration de production (SQLite + SequentialExecutor, accès admin ouvert).
+services:
+  airflow:
+    image: apache/airflow:3.4.0-python3.12
+    container_name: tp-eau-airflow
+    command: standalone
+    ports:
+      - "8080:8080"
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "False"
+      # Accès sans mot de passe à l'interface : usage local uniquement.
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"
+      AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL: "30"
+      EAU_DATA_DIR: /opt/airflow/data
+      # Surcharges optionnelles du périmètre (voir dags/eau_potable/config.py) :
+      EAU_CODE_DEPARTEMENT: ${EAU_CODE_DEPARTEMENT:-35}
+      EAU_NOM_DEPARTEMENT: ${EAU_NOM_DEPARTEMENT:-Ille-et-Vilaine}
+      EAU_DATE_MIN: ${EAU_DATE_MIN:-2026-01-01}
+      EAU_DATE_MAX: ${EAU_DATE_MAX:-2026-06-30}
+      HUBEAU_BASE_URL: ${HUBEAU_BASE_URL:-https://hubeau.eaufrance.fr/api/v1}
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./data:/opt/airflow/data
+      - ./logs:/opt/airflow/logs
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/version"]
+      interval: 30s
+      timeout: 10s
+      retries: 5

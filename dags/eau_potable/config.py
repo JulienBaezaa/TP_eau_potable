@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,46 @@ HTTP_OK = {200, 206}
 # Codes considérés comme transitoires (réessayables). Observé pendant
 # l'exploration : des 502 « Proxy Error » intermittents sur des requêtes valides.
 HTTP_RETRYABLE = {429, 500, 502, 503, 504}
+
+
+@dataclass(frozen=True)
+class Stockage:
+    """Emplacements des trois zones du pipeline (brute, nettoyée, base finale)."""
+
+    data_dir: Path
+
+    @property
+    def zone_brute(self) -> Path:
+        return self.data_dir / "raw"
+
+    @property
+    def zone_nettoyee(self) -> Path:
+        return self.data_dir / "clean"
+
+    @property
+    def base_sqlite(self) -> Path:
+        return self.data_dir / "eau_potable.db"
+
+
+# Racine du projet en local ; /opt/airflow dans le conteneur (dags/ y est monté).
+_RACINE = Path(__file__).resolve().parents[2]
+STOCKAGE = Stockage(data_dir=Path(os.getenv("EAU_DATA_DIR", str(_RACINE / "data"))))
+
+
+@dataclass(frozen=True)
+class SeuilsQualite:
+    """Seuils des contrôles de qualité (voir docs/02_pipeline.md §5)."""
+
+    taux_rejet_max_pct: float  # au-delà, le lot est jugé inexploitable
+    taux_statut_inconnu_max_pct: float  # résultats texte non interprétés
+    taux_non_mesure_alerte_pct: float  # avertissement seulement
+
+
+SEUILS = SeuilsQualite(
+    taux_rejet_max_pct=float(os.getenv("EAU_TAUX_REJET_MAX_PCT", "1")),
+    taux_statut_inconnu_max_pct=float(os.getenv("EAU_TAUX_INCONNU_MAX_PCT", "0.5")),
+    taux_non_mesure_alerte_pct=float(os.getenv("EAU_TAUX_NON_MESURE_ALERTE_PCT", "1")),
+)
 
 
 def valider_perimetre(p: Perimetre = PERIMETRE) -> None:

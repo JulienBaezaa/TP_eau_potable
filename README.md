@@ -15,7 +15,7 @@ distribuée (API Hub'Eau), les fiabilise et produit des indicateurs territoriaux
 | Partie | Statut | Documentation |
 |---|---|---|
 | 1. Source de données (exploration) | ✅ fait | [docs/01_source_donnees.md](docs/01_source_donnees.md) |
-| 2. Cahier des charges du pipeline (DAG) | à faire | — |
+| 2. Cahier des charges du pipeline (DAG) | ✅ fait | [docs/02_pipeline.md](docs/02_pipeline.md) |
 | 3. Modèle de données | à faire | — |
 | 4. Indicateurs métier | à faire | — |
 
@@ -23,9 +23,20 @@ distribuée (API Hub'Eau), les fiabilise et produit des indicateurs territoriaux
 
 ```
 .
+├── docker-compose.yml           # Airflow 3.4 local (standalone)
 ├── dags/
+│   ├── qualite_eau_potable.py   # le DAG : orchestration seulement
 │   └── eau_potable/
-│       └── config.py            # SEUL endroit où le périmètre et l'accès API sont définis
+│       ├── config.py            # SEUL endroit où le périmètre et l'accès API sont définis
+│       ├── hubeau_client.py     # HTTP : retries, pagination
+│       ├── extraction.py        # vérifier la source, extraire en zone brute
+│       ├── nettoyage.py         # zone brute → zone nettoyée
+│       ├── qualite.py           # contrôles critiques / avertissements
+│       ├── chargement.py        # zone nettoyée → SQLite (idempotent)
+│       ├── indicateurs.py       # tables ind_* depuis sql/indicateurs/
+│       └── sql/                 # schema.sql + indicateurs/*.sql
+├── data/                        # raw/, clean/, eau_potable.db (hors Git)
+├── tests/                       # pytest, sans Airflow
 ├── exploration/
 │   ├── explore_api.py           # exploration et profilage reproductibles (jalon 1)
 │   └── .cache/                  # extraction complète (hors Git)
@@ -35,6 +46,23 @@ distribuée (API Hub'Eau), les fiabilise et produit des indicateurs territoriaux
 │   ├── 01_source_donnees.md     # grain, clés, pagination, dictionnaire des champs, Q1 à Q4
 │   └── exploration_stats.json   # statistiques produites par explore_api.py
 └── requirements.txt
+```
+
+## Lancer le pipeline
+
+```bash
+docker compose up -d            # premier lancement : téléchargement de l'image (quelques minutes)
+open http://localhost:8080      # DAG « qualite_eau_potable », bouton ▶
+```
+
+La base est produite dans `data/eau_potable.db`. Détails : [docs/02_pipeline.md](docs/02_pipeline.md).
+
+Tests du code des tâches (sans Airflow) :
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+pytest && ruff check dags tests
 ```
 
 ## Démarrage rapide (exploration)
