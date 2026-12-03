@@ -11,9 +11,13 @@ import pytest
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE / "dags"))
 
-from eau_potable.config import Perimetre, SourceConfig  # noqa: E402
+from eau_potable.config import Perimetre, SeuilsQualite, SourceConfig  # noqa: E402
 
 ECHANTILLON = RACINE / "data_sample" / "exemple_reponse_api.json"
+
+# 1 ligne rejetée sur 5 = 20 % : seuil relevé pour tester la conservation des rejets.
+SEUILS_ECHANTILLON = SeuilsQualite(taux_rejet_max_pct=50, taux_statut_inconnu_max_pct=0.5,
+                                   taux_non_mesure_alerte_pct=1)
 
 
 @pytest.fixture

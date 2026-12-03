@@ -13,17 +13,23 @@ services:
       # Accès sans mot de passe à l'interface : usage local uniquement.
       AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"
       AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL: "30"
+      # Métadonnées Airflow dans un volume : l'historique survit à un redémarrage.
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/meta/airflow.db
       EAU_DATA_DIR: /opt/airflow/data
-      # Surcharges optionnelles du périmètre (voir dags/eau_potable/config.py) :
+      # Surcharges optionnelles (voir dags/eau_potable/config.py et docs/02_pipeline.md §8) :
       EAU_CODE_DEPARTEMENT: ${EAU_CODE_DEPARTEMENT:-35}
       EAU_NOM_DEPARTEMENT: ${EAU_NOM_DEPARTEMENT:-Ille-et-Vilaine}
       EAU_DATE_MIN: ${EAU_DATE_MIN:-2026-01-01}
       EAU_DATE_MAX: ${EAU_DATE_MAX:-2026-06-30}
       HUBEAU_BASE_URL: ${HUBEAU_BASE_URL:-https://hubeau.eaufrance.fr/api/v1}
+      HUBEAU_MAX_RETRIES: ${HUBEAU_MAX_RETRIES:-4}
+      HUBEAU_BACKOFF_S: ${HUBEAU_BACKOFF_S:-5}
+      EAU_TAUX_REJET_MAX_PCT: ${EAU_TAUX_REJET_MAX_PCT:-1}
     volumes:
       - ./dags:/opt/airflow/dags
       - ./data:/opt/airflow/data
       - ./logs:/opt/airflow/logs
+      - ./.airflow-meta:/opt/airflow/meta
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/version"]
       interval: 30s

@@ -16,7 +16,8 @@ distribuée (API Hub'Eau), les fiabilise et produit des indicateurs territoriaux
 |---|---|---|
 | 1. Source de données (exploration) | ✅ fait | [docs/01_source_donnees.md](docs/01_source_donnees.md) |
 | 2. Cahier des charges du pipeline (DAG) | ✅ fait | [docs/02_pipeline.md](docs/02_pipeline.md) |
-| 3. Modèle de données | à faire | — |
+| 3. Modèle de données | ✅ fait | [docs/03_modele_donnees.md](docs/03_modele_donnees.md) |
+| Réponses aux questions Q1 à Q22 | ✅ fait | [notebooks/reponses_questions.ipynb](notebooks/reponses_questions.ipynb) |
 | 4. Indicateurs métier | à faire | — |
 
 ## Arborescence
@@ -33,9 +34,12 @@ distribuée (API Hub'Eau), les fiabilise et produit des indicateurs territoriaux
 │       ├── nettoyage.py         # zone brute → zone nettoyée
 │       ├── qualite.py           # contrôles critiques / avertissements
 │       ├── chargement.py        # zone nettoyée → SQLite (idempotent)
-│       ├── indicateurs.py       # tables ind_* depuis sql/indicateurs/
-│       └── sql/                 # schema.sql + indicateurs/*.sql
-├── data/                        # raw/, clean/, eau_potable.db (hors Git)
+│       ├── agregats.py          # tables agg_* depuis sql/agregats/
+│       ├── audit.py             # table run_audit (aussi en cas d'échec)
+│       └── sql/                 # schema.sql + agregats/*.sql
+├── data/                        # raw/ (JSON), clean/ (CSV), eau_potable.db (hors Git)
+├── notebooks/
+│   └── reponses_questions.ipynb # réponses Q1 à Q22, requêtes sur la base
 ├── tests/                       # pytest, sans Airflow
 ├── exploration/
 │   ├── explore_api.py           # exploration et profilage reproductibles (jalon 1)

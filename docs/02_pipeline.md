@@ -14,11 +14,16 @@ flowchart LR
     B --> C[nettoyer]
     C --> D[controler_qualite]
     D --> E[charger_sqlite]
-    E --> F[publier_indicateurs]
+    E --> F[construire_agregats]
+    F --> G[auditer_execution<br/>trigger_rule = all_done]
     B -. pages JSON .-> RAW[(data/raw)]
-    C -. JSON Lines .-> CLEAN[(data/clean)]
+    C -. CSV .-> CLEAN[(data/clean)]
     E -. tables .-> DB[(data/eau_potable.db)]
+    G -. run_audit .-> DB
 ```
+
+La partie 4 ajoutera la publication de l'export de synthèse et la requête de validation
+entre `construire_agregats` et `auditer_execution`.
 
 | | |
 |---|---|
@@ -37,12 +42,13 @@ des DAG par `dags/.airflowignore`.
 
 | Tâche | Module | Entrée → sortie | Échoue si… | Retries |
 |---|---|---|---|---|
-| `verifier_source` | `extraction.verifier_source` | périmètre → `count` | périmètre invalide (6 à 12 mois, 1 département), source injoignable, `count = 0` | 3 |
+| `verifier_source` | `extraction.verifier_source` | périmètre → `count` | périmètre invalide (6 à 12 mois, 1 département), source injoignable, `count = 0` | 2, toutes les 30 s |
 | `extraire_brut` | `extraction.extraire_brut` | API → `data/raw/<lot>/page_NNNN.json` + `manifest.json` | 4xx, 5xx persistants, `count` qui change entre pages, `Σ lignes ≠ count` | 2 |
-| `nettoyer` | `nettoyage.nettoyer_lot` | lot brut → `data/clean/<lot>/*.jsonl` + `resume.json` | lot brut illisible | 0 (déterministe) |
+| `nettoyer` | `nettoyage.nettoyer_lot` | lot brut → `data/clean/<lot>/*.csv` + `resume.json` | lot brut illisible | 0 (déterministe) |
 | `controler_qualite` | `qualite.controler_lot` | lot nettoyé → `rapport_qualite.json` | un contrôle **critique** échoue (§5) | 0 (déterministe) |
-| `charger_sqlite` | `chargement.charger_lot` | lot validé → base SQLite | lot non accepté, erreur SQL (rollback) | 2 |
-| `publier_indicateurs` | `indicateurs.publier_indicateurs` | base → tables `ind_*` | erreur SQL (rollback) | 2 |
+| `charger_sqlite` | `chargement.charger_lot` | lot validé → base SQLite + `chargement.json` | lot non accepté, volumes en base ≠ lot, erreur SQL (rollback) | 2 |
+| `construire_agregats` | `agregats.construire_agregats` | base → `agg_qualite_commune`, `agg_parametres` | erreur SQL (rollback), table agrégée vide | 2 |
+| `auditer_execution` | `audit.enregistrer_audit` | états des tâches + fichiers du lot → `run_audit` | une tâche amont a échoué (après avoir écrit l'audit) | 0 |
 
 `<lot>` vaut `<département>_<date_min>_<date_max>/<run_id>` : chaque exécution a son propre
 dossier, ce qui garde l'historique et permet de rejouer une étape sur un lot donné.
@@ -58,6 +64,8 @@ dossier, ce qui garde l'historique et permet de rejouer une étape sur un lot do
 * **Atomicité** : écriture dans `<lot>.tmp` puis renommage. Un lot partiel n'est jamais visible.
 * Deux niveaux de retry se complètent : le client absorbe les erreurs ponctuelles (502 isolé),
   Airflow relance la tâche entière en cas de panne plus longue.
+* Les incidents qu'un nouvel essai ne corrigera pas (4xx hors 429, source vide, périmètre invalide)
+  lèvent `AirflowFailException` : la tâche échoue **sans** consommer ses retries Airflow.
 
 ## 4. Nettoyage (zone nettoyée)
 
@@ -69,7 +77,7 @@ dossier, ce qui garde l'historique et permet de rejouer une étape sur un lot do
 | `valeur_numerique` (NULL si sans objet) et `seuil` | Seule valeur agrégeable ; « <0,020 » donne `seuil = 0.02` et pas de valeur |
 | `cle_analyse` = SHA-1 de `code_prelevement|code_parametre|code_lieu_analyse|code_commune` | Clé technique issue de Q2 |
 | Découpage en trois jeux : analyses, prélèvements, prélèvement × réseau | Trois grains distincts ; `reseaux` est N-N et ne doit pas multiplier les analyses |
-| Lignes inexploitables → `rejets.jsonl` avec un motif | Champ obligatoire vide, date invalide ou hors fenêtre, autre département |
+| Lignes inexploitables → `rejets.csv` avec un motif et la ligne brute en JSON | Champ obligatoire vide, date invalide ou hors fenêtre, autre département |
 
 Résultat sur le périmètre réel : 22 037 quantifiés, 44 078 inférieurs au seuil, 16 supérieurs,
 2 976 qualitatifs, 75 non mesurés, **0 inconnu, 0 rejet**.
@@ -80,6 +88,7 @@ Résultat sur le périmètre réel : 22 037 quantifiés, 44 078 inférieurs au s
 |---|---|---|
 | `lot_non_vide` | critique | au moins 1 analyse |
 | `volume_egal_count_api` | critique | lignes brutes = `count` annoncé |
+| `coherence_brut_transforme_rejete` | critique | lignes brutes = lignes transformées + lignes rejetées |
 | `taux_rejet_pct` | critique | ≤ 1 % (`EAU_TAUX_REJET_MAX_PCT`) |
 | `unicite_cle_analyse` | critique | 0 doublon de `cle_analyse` |
 | `domaine_conformite` | critique | valeurs dans {C, N, D, S, vide} |
@@ -89,8 +98,8 @@ Résultat sur le périmètre réel : 22 037 quantifiés, 44 078 inférieurs au s
 | `taux_non_mesure_pct` | avertissement | ≤ 1 % de « N.M. » |
 
 Un contrôle critique en échec arrête le DAG **avant** le chargement : la base garde son état
-précédent, cohérent. Le rapport est conservé dans tous les cas, puis copié dans
-`journal_chargements.rapport_qualite` quand le lot est chargé.
+précédent, cohérent. Le rapport est conservé dans tous les cas, et `run_audit` enregistre le
+statut qualité et les contrôles en échec.
 
 ## 6. Chargement idempotent
 
@@ -101,16 +110,31 @@ puis insère le lot (upsert sur la clé primaire). Conséquences :
 * relancer le DAG donne exactement le même contenu (vérifié : 2 chargements = 69 182 analyses) ;
 * les corrections de l'ARS remplacent les anciennes valeurs, et les lignes supprimées à la source disparaissent ;
 * un échec en cours de chargement fait un rollback, sans état intermédiaire ;
-* chaque chargement ajoute une ligne à `journal_chargements` (run, volumes, rapport qualité).
+* avant `COMMIT`, la base doit contenir exactement le lot validé ; sinon rollback.
 
-Le schéma (`dags/eau_potable/sql/schema.sql`) est une première version, **à affiner en partie 3**.
+Le modèle de données est décrit dans [03_modele_donnees.md](03_modele_donnees.md).
 
-## 7. Indicateurs
+## 7. Agrégats et audit
 
-`publier_indicateurs` exécute dans une transaction tous les fichiers `dags/eau_potable/sql/indicateurs/*.sql`
-(ordre alphabétique). Chaque fichier reconstruit une table `ind_*`. Ajouter un indicateur
-(partie 4) revient à ajouter un fichier SQL, sans toucher au DAG.
-Exemple fourni : `ind_conformite_commune` (taux de conformité aux limites, au grain prélèvement, hors « S »).
+`construire_agregats` exécute dans une transaction les fichiers `dags/eau_potable/sql/agregats/*.sql`
+(ordre alphabétique) ; chacun reconstruit une table `agg_*`. Ajouter un agrégat revient à ajouter
+un fichier SQL, sans toucher au DAG.
+
+`auditer_execution` tourne **même si une tâche amont échoue** (`trigger_rule = all_done`). Elle lit
+l'état de chaque tâche (`ti.get_task_states`) et les fichiers du lot, écrit une ligne `run_audit`,
+puis échoue si l'exécution a échoué : le DAG reste rouge et le motif est dans le log.
+
+## 7 bis. Scénarios de démonstration (joués le 2026-12-03)
+
+| Scénario | Manipulation | Résultat observé |
+|---|---|---|
+| Nominal | exécution planifiée | 7 tâches vertes ; 69 182 lignes extraites = transformées = chargées |
+| Relance identique | `airflow dags trigger …` sans changer la configuration | succès, toujours 69 182 analyses (aucun doublon) |
+| Qualité invalide | `EAU_TAUX_REJET_MAX_PCT=-1 docker compose up -d --force-recreate` | `controler_qualite` en échec (`taux_rejet_pct`), `charger_sqlite` jamais exécuté, base inchangée |
+| Source indisponible | `HUBEAU_BASE_URL=https://url-invalide.example HUBEAU_MAX_RETRIES=2 HUBEAU_BACKOFF_S=2 docker compose up -d --force-recreate` | 3 tentatives Airflow × 2 tentatives HTTP visibles dans les logs, puis échec de `verifier_source` |
+| Ligne rejetée | test `test_ligne_incomplete_rejetee_conservee_avec_motif` | ligne conservée dans `rejets` avec le motif `champ_obligatoire_vide:code_commune` |
+
+Revenir à la configuration normale : `docker compose up -d --force-recreate`.
 
 ## 8. Exploitation
 
@@ -118,8 +142,8 @@ Exemple fourni : `ind_conformite_commune` (taux de conformité aux limites, au g
 |---|---|
 | Lancer Airflow | `docker compose up -d`, puis http://localhost:8080 |
 | Déclencher | bouton ▶ sur `qualite_eau_potable`, ou `docker exec tp-eau-airflow airflow dags trigger qualite_eau_potable` |
-| Simuler une panne de la source | `HUBEAU_BASE_URL=https://url-invalide.example docker compose up -d` puis déclencher : `verifier_source` échoue après ses retries, rien n'est chargé |
-| Changer de périmètre | `EAU_CODE_DEPARTEMENT=23 EAU_NOM_DEPARTEMENT=Creuse docker compose up -d` |
+| Simuler une panne de la source | voir §7 bis |
+| Changer de périmètre | `EAU_CODE_DEPARTEMENT=23 EAU_NOM_DEPARTEMENT=Creuse docker compose up -d --force-recreate` |
 | Tests unitaires | `pip install -r requirements-dev.txt && pytest` |
 
 ## 9. Limites

@@ -12,16 +12,16 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from datetime import datetime, timezone
 from pathlib import Path
 
 from eau_potable.config import PERIMETRE, STOCKAGE, Perimetre
-from eau_potable.nettoyage import FICHIERS, RESUME, lire_jsonl
+from eau_potable.nettoyage import FICHIERS, RESUME, lire_csv
 from eau_potable.qualite import RAPPORT
 
 log = logging.getLogger(__name__)
 
 SQL_DIR = Path(__file__).with_name("sql")
+BILAN_CHARGEMENT = "chargement.json"
 
 COLONNES = {
     "prelevements": (
@@ -51,6 +51,12 @@ CLES = {
     "fact_analyses_eau": ("cle_analyse",),
     "prelevement_reseau": ("code_prelevement", "code_reseau"),
 }
+_FENETRE = ("SELECT code_prelevement FROM prelevements "
+            "WHERE code_departement = ? AND date_jour BETWEEN ? AND ?")
+
+
+class ChargementIncoherent(RuntimeError):
+    """La base ne contient pas, après chargement, le volume du lot validé."""
 
 
 def connecter(base: Path) -> sqlite3.Connection:
@@ -72,15 +78,32 @@ def _upsert(conn: sqlite3.Connection, table: str, lignes: list[dict]) -> None:
     )
 
 
+def _args_fenetre(p: Perimetre) -> tuple[str, str, str]:
+    return p.code_departement, p.date_min.isoformat(), p.date_max.isoformat()
+
+
 def _purger_fenetre(conn: sqlite3.Connection, p: Perimetre) -> None:
-    filtre = ("SELECT code_prelevement FROM prelevements "
-              "WHERE code_departement = ? AND date_jour BETWEEN ? AND ?")
-    args = (p.code_departement, p.date_min.isoformat(), p.date_max.isoformat())
-    conn.execute(f"DELETE FROM fact_analyses_eau WHERE code_prelevement IN ({filtre})", args)
-    conn.execute(f"DELETE FROM prelevement_reseau WHERE code_prelevement IN ({filtre})", args)
-    conn.execute(f"DELETE FROM prelevements WHERE code_prelevement IN ({filtre})", args)
+    args = _args_fenetre(p)
+    conn.execute(f"DELETE FROM fact_analyses_eau WHERE code_prelevement IN ({_FENETRE})", args)
+    conn.execute(f"DELETE FROM prelevement_reseau WHERE code_prelevement IN ({_FENETRE})", args)
+    conn.execute(f"DELETE FROM prelevements WHERE code_prelevement IN ({_FENETRE})", args)
     conn.execute("DELETE FROM rejets WHERE code_departement = ? AND date_min = ? AND date_max = ?",
                  args)
+
+
+def compter_fenetre(conn: sqlite3.Connection, p: Perimetre) -> dict:
+    """Volumes présents en base pour la fenêtre du périmètre."""
+    args = _args_fenetre(p)
+    un = lambda sql: conn.execute(sql, args).fetchone()[0]  # noqa: E731
+    return {
+        "nb_analyses": un(f"SELECT COUNT(*) FROM fact_analyses_eau "
+                          f"WHERE code_prelevement IN ({_FENETRE})"),
+        "nb_prelevements": un(f"SELECT COUNT(*) FROM ({_FENETRE})"),
+        "nb_liens_reseau": un(f"SELECT COUNT(*) FROM prelevement_reseau "
+                              f"WHERE code_prelevement IN ({_FENETRE})"),
+        "nb_rejets": un("SELECT COUNT(*) FROM rejets "
+                        "WHERE code_departement = ? AND date_min = ? AND date_max = ?"),
+    }
 
 
 def charger_lot(
@@ -88,7 +111,7 @@ def charger_lot(
     perimetre: Perimetre = PERIMETRE,
     base: Path = STOCKAGE.base_sqlite,
 ) -> dict:
-    """Charge un lot validé ; renvoie les volumes chargés."""
+    """Charge un lot validé ; renvoie les volumes présents en base après chargement."""
     dossier = Path(dossier_nettoye)
     resume = json.loads((dossier / RESUME).read_text(encoding="utf-8"))
     rapport = json.loads((dossier / RAPPORT).read_text(encoding="utf-8"))
@@ -96,13 +119,15 @@ def charger_lot(
         raise RuntimeError(f"Lot {dossier} non validé par les contrôles qualité")
 
     run_id = resume["run_id"]
-    jeux = {t: lire_jsonl(dossier / FICHIERS[j]) for t, j in JEU_SOURCE.items()}
+    jeux = {t: lire_csv(dossier / FICHIERS[j]) for t, j in JEU_SOURCE.items()}
     for t in ("prelevements", "fact_analyses_eau"):
         for l in jeux[t]:
             l["run_id"] = run_id
-    rejets = lire_jsonl(dossier / FICHIERS["rejets"])
-    fenetre = (perimetre.code_departement, perimetre.date_min.isoformat(),
-               perimetre.date_max.isoformat())
+    rejets = lire_csv(dossier / FICHIERS["rejets"])
+    attendu = {"nb_analyses": len(jeux["fact_analyses_eau"]),
+               "nb_prelevements": len(jeux["prelevements"]),
+               "nb_liens_reseau": len(jeux["prelevement_reseau"]),
+               "nb_rejets": len(rejets)}
 
     conn = connecter(base)
     try:
@@ -113,25 +138,17 @@ def charger_lot(
         _upsert(conn, "prelevement_reseau", jeux["prelevement_reseau"])
         conn.executemany(
             "INSERT INTO rejets VALUES (?, ?, ?, ?, ?, ?)",
-            ((run_id, *fenetre, r["motif"], json.dumps(r["ligne"], ensure_ascii=False))
-             for r in rejets),
+            ((run_id, *_args_fenetre(perimetre), r["motif"], r["ligne_brute"]) for r in rejets),
         )
-        volumes = {
-            "nb_analyses": len(jeux["fact_analyses_eau"]),
-            "nb_prelevements": len(jeux["prelevements"]),
-            "nb_liens_reseau": len(jeux["prelevement_reseau"]),
-            "nb_rejets": len(rejets),
-        }
-        conn.execute(
-            "INSERT INTO journal_chargements VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (run_id, datetime.now(timezone.utc).isoformat(timespec="seconds"), *fenetre,
-             *volumes.values(), json.dumps(rapport, ensure_ascii=False)),
-        )
+        en_base = compter_fenetre(conn, perimetre)
+        if en_base != attendu:
+            raise ChargementIncoherent(f"attendu {attendu}, en base {en_base}")
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
         raise
     finally:
         conn.close()
-    log.info("Chargé dans %s : %s", base, volumes)
-    return volumes
+    (dossier / BILAN_CHARGEMENT).write_text(json.dumps(en_base, indent=2), encoding="utf-8")
+    log.info("Chargé dans %s : %s", base, en_base)
+    return en_base

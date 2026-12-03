@@ -12,6 +12,7 @@ __pycache__/
 
 # Airflow local
 logs/
+.airflow-meta/
 airflow.db
 airflow.cfg
 .env
