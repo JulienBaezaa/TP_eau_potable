@@ -1,0 +1,4 @@
+# Dépendances de la visualisation seule (déploiement Render)
+streamlit==1.68.0
+pandas==3.1.2
+altair==6.3.0

@@ -3,17 +3,21 @@
 Lancer depuis la racine du dépôt :
 
     .venv/bin/streamlit run visualisation/app.py
+
+La base lue est data/eau_potable.db, ou le fichier indiqué par la variable
+d'environnement EAU_DB_PATH (utilisé pour le déploiement sur Render).
 """
 
+import os
+import sqlite3
 from pathlib import Path
 
 import altair as alt
 import pandas as pd
-import sqlite3
 import streamlit as st
 
 RACINE = Path(__file__).resolve().parents[1]
-BASE = RACINE / "data" / "eau_potable.db"
+BASE = Path(os.environ.get("EAU_DB_PATH") or RACINE / "data" / "eau_potable.db").resolve()
 
 STATUTS = {
     "inferieur_seuil": "< seuil",
@@ -42,8 +46,12 @@ def pourcentage(libelle: str) -> st.column_config.ProgressColumn:
 
 @st.cache_data(show_spinner=False)
 def lire(requete: str, params: tuple = ()) -> pd.DataFrame:
-    with sqlite3.connect(BASE) as connexion:
+    # Lecture seule : l'app ne modifie jamais la base (disque éphémère sur Render)
+    connexion = sqlite3.connect(f"{BASE.as_uri()}?mode=ro", uri=True)
+    try:
         return pd.read_sql_query(requete, connexion, params=params)
+    finally:
+        connexion.close()
 
 
 def main() -> None:

@@ -1,0 +1,17 @@
+# Déploiement de la visualisation Streamlit sur Render (Blueprint).
+# Render affiche un instantané SQLite versionné, en lecture seule :
+# mettre à jour avec ./visualisation/publier_base.sh, puis commit + push.
+services:
+  - type: web
+    name: eau-potable-visualisation
+    runtime: python
+    plan: free
+    buildCommand: pip install -r visualisation/requirements.txt
+    startCommand: >-
+      streamlit run visualisation/app.py
+      --server.port $PORT --server.address 0.0.0.0 --server.headless true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.14"
+      - key: EAU_DB_PATH
+        value: visualisation/eau_potable.db
