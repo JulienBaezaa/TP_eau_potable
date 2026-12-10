@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import shutil
@@ -12,6 +11,7 @@ from pathlib import Path
 import requests
 
 from eau_potable.config import PERIMETRE, SOURCE, STOCKAGE, Perimetre, SourceConfig
+from eau_potable.fichiers import dossier_atomique, ecrire_json, lire_json
 from eau_potable.hubeau_client import compter, iterer_pages, nouvelle_session
 
 log = logging.getLogger(__name__)
@@ -25,6 +25,10 @@ class SourceVide(RuntimeError):
 
 class ExtractionIncoherente(RuntimeError):
     """Le volume reçu ne correspond pas au volume annoncé par l'API."""
+
+
+def _maintenant() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def identifiant_lot(perimetre: Perimetre, run_id: str) -> str:
@@ -60,15 +64,11 @@ def extraire_brut(
 ) -> str:
     """Télécharge toutes les pages (dossier .tmp puis renommage) ; renvoie le chemin du lot."""
     dossier = zone_brute / identifiant_lot(perimetre, run_id)
-    tmp = dossier.with_name(dossier.name + ".tmp")
-    shutil.rmtree(tmp, ignore_errors=True)
-    tmp.mkdir(parents=True)
-
     pages_meta = []
     nb_lignes = 0
     count_annonce: int | None = None
-    debut = datetime.now(timezone.utc)
-    with session or nouvelle_session() as s:
+    debut = _maintenant()
+    with dossier_atomique(dossier) as tmp, session or nouvelle_session() as s:
         for page in iterer_pages(s, perimetre, source=source, **kwargs):
             if count_annonce is None:
                 count_annonce = page.count
@@ -78,46 +78,41 @@ def extraire_brut(
                 raise ExtractionIncoherente(
                     f"count passé de {count_annonce} à {page.count} page {page.numero}"
                 )
-            fichier = tmp / f"page_{page.numero:04d}.json"
-            fichier.write_text(json.dumps(page.data, ensure_ascii=False), encoding="utf-8")
+            fichier = f"page_{page.numero:04d}.json"
+            ecrire_json(tmp / fichier, page.data, indent=None)
             nb_lignes += len(page.data)
             pages_meta.append({
                 "page": page.numero,
                 "http_status": page.http_status,
                 "nb_lignes": len(page.data),
-                "fichier": fichier.name,
+                "fichier": fichier,
             })
             log.info("Page %d : %d lignes (cumul %d/%d)",
                      page.numero, len(page.data), nb_lignes, count_annonce)
 
-    if not count_annonce:
-        raise SourceVide("L'API n'a renvoyé aucune ligne pendant l'extraction")
-    if nb_lignes != count_annonce:
-        raise ExtractionIncoherente(
-            f"{nb_lignes} lignes reçues pour {count_annonce} annoncées"
-        )
-
-    manifeste = {
-        "run_id": run_id,
-        "source": "api",
-        "perimetre": {
-            "code_departement": perimetre.code_departement,
-            "date_min": perimetre.date_min.isoformat(),
-            "date_max": perimetre.date_max.isoformat(),
-        },
-        "requete": {"url": source.url, "params": perimetre.as_api_params(),
-                    "page_size": source.page_size},
-        "count_annonce": count_annonce,
-        "nb_lignes_recues": nb_lignes,
-        "nb_pages": len(pages_meta),
-        "pages": pages_meta,
-        "debut_utc": debut.isoformat(timespec="seconds"),
-        "fin_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-    }
-    (tmp / MANIFESTE).write_text(json.dumps(manifeste, ensure_ascii=False, indent=2),
-                                 encoding="utf-8")
-    shutil.rmtree(dossier, ignore_errors=True)
-    tmp.rename(dossier)
+        if not count_annonce:
+            raise SourceVide("L'API n'a renvoyé aucune ligne pendant l'extraction")
+        if nb_lignes != count_annonce:
+            raise ExtractionIncoherente(
+                f"{nb_lignes} lignes reçues pour {count_annonce} annoncées"
+            )
+        ecrire_json(tmp / MANIFESTE, {
+            "run_id": run_id,
+            "source": "api",
+            "perimetre": {
+                "code_departement": perimetre.code_departement,
+                "date_min": perimetre.date_min.isoformat(),
+                "date_max": perimetre.date_max.isoformat(),
+            },
+            "requete": {"url": source.url, "params": perimetre.as_api_params(),
+                        "page_size": source.page_size},
+            "count_annonce": count_annonce,
+            "nb_lignes_recues": nb_lignes,
+            "nb_pages": len(pages_meta),
+            "pages": pages_meta,
+            "debut_utc": debut,
+            "fin_utc": _maintenant(),
+        })
     log.info("Lot brut écrit : %s (%d lignes, %d pages)", dossier, nb_lignes, len(pages_meta))
     return str(dossier)
 
@@ -138,7 +133,7 @@ def dernier_lot_brut(
     for lot in dossier_perimetre.glob("*"):
         if lot.name.endswith(".tmp") or lot.name == exclu or not (lot / MANIFESTE).exists():
             continue
-        manifeste = json.loads((lot / MANIFESTE).read_text(encoding="utf-8"))
+        manifeste = lire_json(lot / MANIFESTE)
         if manifeste.get("source", "api") == "api":
             candidats.append((manifeste["fin_utc"], lot))
     if not candidats:
@@ -157,20 +152,16 @@ def rejouer_lot_brut(
     """Copie le dernier lot brut dans le dossier de cette exécution, sans appeler l'API."""
     origine = dernier_lot_brut(perimetre, zone_brute, exclure_run=run_id)
     dossier = zone_brute / identifiant_lot(perimetre, run_id)
-    tmp = dossier.with_name(dossier.name + ".tmp")
-    shutil.rmtree(tmp, ignore_errors=True)
-    shutil.copytree(origine, tmp)
-    manifeste = json.loads((tmp / MANIFESTE).read_text(encoding="utf-8"))
-    manifeste.update({
-        "run_id": run_id,
-        "source": "rejeu",
-        "rejeu_de": manifeste["run_id"],
-        "rejeu_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-    })
-    (tmp / MANIFESTE).write_text(json.dumps(manifeste, ensure_ascii=False, indent=2),
-                                 encoding="utf-8")
-    shutil.rmtree(dossier, ignore_errors=True)
-    tmp.rename(dossier)
+    with dossier_atomique(dossier) as tmp:
+        shutil.copytree(origine, tmp, dirs_exist_ok=True)
+        manifeste = lire_json(tmp / MANIFESTE)
+        manifeste.update({
+            "run_id": run_id,
+            "source": "rejeu",
+            "rejeu_de": manifeste["run_id"],
+            "rejeu_utc": _maintenant(),
+        })
+        ecrire_json(tmp / MANIFESTE, manifeste)
     log.warning("MODE REJEU : API non appelée, lot %s rejoué (%d lignes extraites le %s)",
                 manifeste["rejeu_de"], manifeste["nb_lignes_recues"], manifeste["fin_utc"])
     return str(dossier)
@@ -178,8 +169,6 @@ def rejouer_lot_brut(
 
 def lire_lot_brut(dossier: Path) -> tuple[dict, list[dict]]:
     """Relit un lot brut : manifeste + toutes les lignes dans l'ordre des pages."""
-    manifeste = json.loads((dossier / MANIFESTE).read_text(encoding="utf-8"))
-    lignes: list[dict] = []
-    for p in manifeste["pages"]:
-        lignes.extend(json.loads((dossier / p["fichier"]).read_text(encoding="utf-8")))
+    manifeste = lire_json(dossier / MANIFESTE)
+    lignes = [ligne for p in manifeste["pages"] for ligne in lire_json(dossier / p["fichier"])]
     return manifeste, lignes

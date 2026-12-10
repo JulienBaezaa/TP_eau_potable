@@ -5,7 +5,6 @@ insertion du lot. Un échec fait un rollback."""
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import sqlite3
@@ -13,6 +12,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from eau_potable.config import PERIMETRE, STOCKAGE, Perimetre
+from eau_potable.fichiers import ecrire_json, lire_json
 from eau_potable.nettoyage import COLONNES as COLONNES_JEU
 from eau_potable.nettoyage import FICHIERS, RESUME, lire_jeu
 from eau_potable.qualite import RAPPORT
@@ -180,12 +180,10 @@ def charger_lot(
 ) -> dict:
     """Charge un lot validé ; renvoie les volumes présents en base après chargement."""
     dossier = Path(dossier_nettoye)
-    resume = json.loads((dossier / RESUME).read_text(encoding="utf-8"))
-    rapport = json.loads((dossier / RAPPORT).read_text(encoding="utf-8"))
-    if rapport["statut"] != "accepte":
+    if lire_json(dossier / RAPPORT)["statut"] != "accepte":
         raise RuntimeError(f"Lot {dossier} non validé par les contrôles qualité")
 
-    run_id = resume["run_id"]
+    run_id = lire_json(dossier / RESUME)["run_id"]
     jeux = {t: lire_jeu(dossier / FICHIERS[j]) for t, j in JEU_SOURCE.items()}
     for t in ("fact_prelevement", "fact_mesure"):
         for l in jeux[t]:
@@ -217,6 +215,6 @@ def charger_lot(
         raise
     finally:
         conn.close()
-    (dossier / BILAN_CHARGEMENT).write_text(json.dumps(en_base, indent=2), encoding="utf-8")
+    ecrire_json(dossier / BILAN_CHARGEMENT, en_base)
     log.info("Chargé dans %s : %s", base, en_base)
     return en_base

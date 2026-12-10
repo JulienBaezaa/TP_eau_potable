@@ -5,7 +5,6 @@ Taux de conformité = prélèvements C ou D / prélèvements C, D ou N."""
 from __future__ import annotations
 
 import csv
-import json
 import logging
 import sqlite3
 from datetime import datetime, timezone
@@ -14,6 +13,8 @@ from pathlib import Path
 from eau_potable.chargement import compter_fenetre, connecter
 from eau_potable.config import PERIMETRE, STOCKAGE, Perimetre
 from eau_potable.extraction import identifiant_lot
+from eau_potable.fichiers import ecrire_json, lire_json
+from eau_potable.nettoyage import CODES_CONFORMITE
 
 log = logging.getLogger(__name__)
 
@@ -25,13 +26,6 @@ MIN_PRELEVEMENTS_DISTRIBUTEUR = 20
 
 # Filtre de la fenêtre, valable sur v_prelevements comme sur v_mesures.
 _F = "code_departement = :dep AND date_jour BETWEEN :dmin AND :dmax"
-
-CONFORMITES = {
-    "limites_bact": "conformite_limites_bact_prelevement",
-    "limites_pc": "conformite_limites_pc_prelevement",
-    "references_bact": "conformite_references_bact_prelevement",
-    "references_pc": "conformite_references_pc_prelevement",
-}
 
 _NB_ANALYSES = ("(SELECT code_prelevement, COUNT(*) AS nb FROM fact_mesure "
                 "GROUP BY code_prelevement)")
@@ -65,7 +59,7 @@ SQL = {
                ROUND(100.0 * SUM(COALESCE({col} IN ('C', 'D'), 0))
                      / NULLIF(SUM(COALESCE({col} IN ('C', 'D', 'N'), 0)), 0), 2)
                    AS taux_conformite_pct
-        FROM v_prelevements WHERE {_F}""" for nom, col in CONFORMITES.items()),
+        FROM v_prelevements WHERE {_F}""" for nom, col in CODES_CONFORMITE.items()),
     "communes": f"""
         SELECT p.code_commune, MAX(p.nom_commune) AS nom_commune,
                COUNT(*) AS nb_prelevements, SUM(a.nb) AS nb_analyses,
@@ -242,13 +236,6 @@ def _lignes(conn: sqlite3.Connection, sql: str, params: dict) -> list[dict]:
     return [dict(zip(noms, ligne, strict=True)) for ligne in cur.fetchall()]
 
 
-def _ecrire(chemin: Path, contenu: str) -> None:
-    """Écriture atomique : un lecteur ne voit jamais un fichier à moitié écrit."""
-    tmp = chemin.with_name(chemin.name + ".tmp")
-    tmp.write_text(contenu, encoding="utf-8")
-    tmp.replace(chemin)
-
-
 def calculer_synthese(conn: sqlite3.Connection, perimetre: Perimetre) -> dict:
     params = _params(perimetre)
     r = {nom: _lignes(conn, sql, params) for nom, sql in SQL.items()}
@@ -287,7 +274,7 @@ def publier_synthese(
 
     dossier = zone_exports / identifiant_lot(perimetre, run_id)
     dossier.mkdir(parents=True, exist_ok=True)
-    synthese = {
+    ecrire_json(dossier / SYNTHESE, {
         "run_id": run_id,
         "genere_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "perimetre": {"code_departement": perimetre.code_departement,
@@ -301,8 +288,7 @@ def publier_synthese(
             "taux_conformite": "prélèvements C ou D / prélèvements évalués (C, D ou N)",
         },
         "indicateurs": calcul["indicateurs"],
-    }
-    _ecrire(dossier / SYNTHESE, json.dumps(synthese, ensure_ascii=False, indent=2) + "\n")
+    })
 
     communes = calcul["communes"]
     colonnes = list(communes[0]) if communes else ["code_commune", "nom_commune",
@@ -341,7 +327,7 @@ def valider_resultats(
     finally:
         conn.close()
 
-    synthese = json.loads((dossier / SYNTHESE).read_text(encoding="utf-8"))["indicateurs"]
+    synthese = lire_json(dossier / SYNTHESE)["indicateurs"]
     with (dossier / COMMUNES_CSV).open(encoding="utf-8", newline="") as f:
         communes = list(csv.DictReader(f, delimiter=";"))
     i1 = synthese["i1_volumes"]["resultat"]
@@ -381,7 +367,7 @@ def valider_resultats(
         "commune_la_plus_controlee": communes[0]["nom_commune"] if communes else None,
         "controles": controles,
     }
-    _ecrire(dossier / VALIDATION, json.dumps(resultat, ensure_ascii=False, indent=2) + "\n")
+    ecrire_json(dossier / VALIDATION, resultat)
 
     log.info(
         "Validation finale (%s, %s → %s) : %d analyses, %d prélèvements, %d communes, "

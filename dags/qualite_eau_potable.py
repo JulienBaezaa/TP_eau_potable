@@ -4,7 +4,6 @@ Orchestration seulement : la logique est dans le paquet eau_potable/."""
 
 from __future__ import annotations
 
-import json
 from datetime import timedelta
 
 import pendulum
@@ -13,10 +12,11 @@ from airflow.sdk.exceptions import AirflowFailException
 
 from eau_potable import agregats, audit, chargement, extraction, nettoyage, qualite, synthese
 from eau_potable.config import PERIMETRE, valider_perimetre
+from eau_potable.fichiers import lire_json
 from eau_potable.hubeau_client import RequeteInvalide
 
 # Incidents qu'aucune nouvelle tentative ne corrigera : échec immédiat, sans retry.
-NON_REESSAYABLES = (RequeteInvalide, extraction.SourceVide, ValueError)
+NON_REESSAYABLES = (RequeteInvalide, extraction.SourceVide, extraction.AucunLotBrut, ValueError)
 
 DEFAULT_ARGS = {
     "owner": "equipe-data",
@@ -66,9 +66,9 @@ def qualite_eau_potable():
             valider_perimetre()
             if mode_rejeu():
                 lot = extraction.dernier_lot_brut()
-                return json.loads((lot / extraction.MANIFESTE).read_text())["count_annonce"]
+                return lire_json(lot / extraction.MANIFESTE)["count_annonce"]
             return extraction.verifier_source()
-        except (*NON_REESSAYABLES, extraction.AucunLotBrut) as exc:
+        except NON_REESSAYABLES as exc:
             raise AirflowFailException(str(exc)) from exc
 
     @task
@@ -78,7 +78,7 @@ def qualite_eau_potable():
             if mode_rejeu():
                 return extraction.rejouer_lot_brut(run_id)
             return extraction.extraire_brut(run_id=run_id)
-        except (*NON_REESSAYABLES, extraction.AucunLotBrut) as exc:
+        except NON_REESSAYABLES as exc:
             raise AirflowFailException(str(exc)) from exc
 
     @task(retries=0)  # déterministe : réessayer ne changerait rien

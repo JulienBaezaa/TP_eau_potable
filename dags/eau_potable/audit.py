@@ -10,8 +10,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from eau_potable.chargement import BILAN_CHARGEMENT, connecter
-from eau_potable.config import PERIMETRE, STOCKAGE, Perimetre
+from eau_potable.config import CRITIQUE, PERIMETRE, STOCKAGE, Perimetre
 from eau_potable.extraction import MANIFESTE, identifiant_lot
+from eau_potable.fichiers import lire_json
 from eau_potable.nettoyage import RESUME
 from eau_potable.qualite import RAPPORT
 
@@ -27,10 +28,6 @@ COLONNES = (
 
 class ExecutionEnEchec(RuntimeError):
     """Une tâche amont a échoué : l'audit est écrit, puis l'exécution est marquée en échec."""
-
-
-def _lire(chemin: Path) -> dict | None:
-    return json.loads(chemin.read_text(encoding="utf-8")) if chemin.exists() else None
 
 
 # Fichier du lot → tâche qui l'écrit, et états de cette tâche où il est à jour. Un fichier
@@ -49,7 +46,8 @@ def _lire_si_produit(dossier: Path, fichier: str, etats_taches: dict[str, str | 
     tache, etats_valides = PRODUCTEURS[fichier]
     if etats_taches.get(tache) not in etats_valides:
         return {}
-    return _lire(dossier / fichier) or {}
+    chemin = dossier / fichier
+    return lire_json(chemin) if chemin.exists() else {}
 
 
 def construire_audit(
@@ -73,7 +71,7 @@ def construire_audit(
         en_echec[0] if en_echec else None,
     )
     controles_ko = [c["nom"] for c in rapport.get("controles", [])
-                    if not c["ok"] and c["niveau"] == "critique"]
+                    if not c["ok"] and c["niveau"] == CRITIQUE]
     return {
         "run_id": run_id,
         "debut_utc": debut_utc,

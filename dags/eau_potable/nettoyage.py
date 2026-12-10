@@ -6,7 +6,6 @@ import hashlib
 import json
 import logging
 import re
-import shutil
 from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
@@ -16,17 +15,21 @@ import pyarrow.parquet as pq
 
 from eau_potable.config import PERIMETRE, STOCKAGE, Perimetre
 from eau_potable.extraction import lire_lot_brut
+from eau_potable.fichiers import dossier_atomique, ecrire_json
 
 log = logging.getLogger(__name__)
 
 CHAMPS_CLE = ("code_prelevement", "code_parametre", "code_lieu_analyse", "code_commune")
 CHAMPS_OBLIGATOIRES = CHAMPS_CLE + ("date_prelevement", "code_unite")
 
-CHAMPS_CONFORMITE = (
-    "conformite_limites_bact_prelevement", "conformite_limites_pc_prelevement",
-    "conformite_references_bact_prelevement", "conformite_references_pc_prelevement",
-    "conclusion_conformite_prelevement",
-)
+# Décisions de conformité de l'ARS (C, N, D, S ou NR), par nom court.
+CODES_CONFORMITE = {
+    "limites_bact": "conformite_limites_bact_prelevement",
+    "limites_pc": "conformite_limites_pc_prelevement",
+    "references_bact": "conformite_references_bact_prelevement",
+    "references_pc": "conformite_references_pc_prelevement",
+}
+CHAMPS_CONFORMITE = (*CODES_CONFORMITE.values(), "conclusion_conformite_prelevement")
 # Champs de la source au grain prélèvement : identiques sur toutes les lignes d'un prélèvement.
 CHAMPS_PRELEVEMENT = (
     "code_prelevement", "code_departement", "nom_departement", "code_commune",
@@ -115,6 +118,13 @@ VALEUR_HORS_BORNES = "valeur_hors_bornes"
 SCORE_ATYPIQUE_MAX = 10.0
 MIN_VALEURS_ATYPIQUE = 20  # en dessous, la médiane d'un paramètre n'est pas fiable
 
+MAX_EXEMPLES = 20  # codes listés dans resume.json pour chaque anomalie, en plus du total
+
+
+def _exemples(nom: str, codes: list) -> dict:
+    """{nb_<nom>: total, <nom>: premiers codes} : le résumé reste lisible."""
+    return {f"nb_{nom}": len(codes), nom: codes[:MAX_EXEMPLES]}
+
 
 def normaliser_texte(v):
     """Supprime les espaces parasites ; une chaîne vide devient None."""
@@ -182,7 +192,7 @@ def completer_categories(ligne: dict) -> list[str]:
     vides = [c for c in CATEGORIES_DESCRIPTIVES if ligne.get(c) is None]
     for c in vides:
         ligne[c] = NON_RENSEIGNE
-    for c in CHAMPS_CONFORMITE[:4]:  # les 4 codes ; la conclusion reste un texte libre
+    for c in CODES_CONFORMITE.values():  # la conclusion, texte libre, n'est pas codée
         if ligne.get(c) is None:
             ligne[c] = CONFORMITE_NON_RENSEIGNEE
             vides.append(c)
@@ -245,14 +255,10 @@ def controler_geographie(stations: list[dict]) -> dict:
         ouvrage = s["code_installation"] or s["code_reseau"] or ""
         cible = expliquees if ouvrage.startswith(f"0{s['code_departement']}") else incoherentes
         cible.append(s["code_station"])
-    multiples = sorted(c for c, n in noms.items() if len(n) > 1)
     return {
-        "nb_stations_commune_limitrophe": len(expliquees),
-        "stations_commune_limitrophe": sorted(expliquees)[:20],
-        "nb_stations_geo_incoherentes": len(incoherentes),
-        "stations_geo_incoherentes": sorted(incoherentes)[:20],
-        "nb_communes_noms_multiples": len(multiples),
-        "communes_noms_multiples": multiples[:20],
+        **_exemples("stations_commune_limitrophe", sorted(expliquees)),
+        **_exemples("stations_geo_incoherentes", sorted(incoherentes)),
+        **_exemples("communes_noms_multiples", sorted(c for c, n in noms.items() if len(n) > 1)),
     }
 
 
@@ -439,16 +445,7 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
                 }
 
     # Après la boucle : le vocabulaire de réparation est celui de tout le lot.
-    conclusions = reparer_mots_coupes(
-        p["conclusion_conformite_prelevement"] for p in prelevements.values())
-    for p in prelevements.values():
-        if p["conclusion_conformite_prelevement"]:
-            p["conclusion_conformite_prelevement"] = conclusions[
-                p["conclusion_conformite_prelevement"]]
-
-    atypiques = valeurs_atypiques(mesures)
-    incoherents = sorted(c for c, v in variantes_prelevement.items() if len(v) > 1)
-    stations_instables, parametres_instables = stations.instables(), parametres.instables()
+    conclusions = _reparer_conclusions(prelevements.values())
     par_motif = Counter(r["motif"] for r in rejets)
     resume = {
         "nb_lignes_brutes": len(lignes),
@@ -464,17 +461,14 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
         "statuts_resultat": {s: statuts.get(s, 0) for s in STATUTS},
         "nb_conclusions_distinctes": len(conclusions),
         "nb_conclusions_reparees": sum(a != b for a, b in conclusions.items()),
-        "debits_illisibles": sorted(debits_illisibles)[:20],
+        "debits_illisibles": sorted(debits_illisibles)[:MAX_EXEMPLES],
         "categories_non_renseignees": dict(categories_completees),
-        "nb_valeurs_atypiques": len(atypiques),
-        "valeurs_atypiques": atypiques[:20],
+        **_exemples("valeurs_atypiques", valeurs_atypiques(mesures)),
         **controler_geographie(stations.lignes()),
-        "prelevements_attributs_incoherents": incoherents[:20],
-        "nb_prelevements_attributs_incoherents": len(incoherents),
-        "stations_attributs_variables": stations_instables[:20],
-        "nb_stations_attributs_variables": len(stations_instables),
-        "parametres_attributs_variables": parametres_instables[:20],
-        "nb_parametres_attributs_variables": len(parametres_instables),
+        **_exemples("prelevements_attributs_incoherents",
+                    sorted(c for c, v in variantes_prelevement.items() if len(v) > 1)),
+        **_exemples("stations_attributs_variables", stations.instables()),
+        **_exemples("parametres_attributs_variables", parametres.instables()),
     }
     jeux = {
         "mesures": mesures,
@@ -485,6 +479,17 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
     }
     resume["valeurs_manquantes_pct"] = taux_valeurs_manquantes(jeux)
     return {**jeux, "rejets": rejets, "resume": resume}
+
+
+def _reparer_conclusions(prelevements) -> dict[str, str]:
+    """Répare les conclusions ARS sur place ; renvoie {conclusion: conclusion réparée}."""
+    prelevements = list(prelevements)
+    champ = "conclusion_conformite_prelevement"
+    conclusions = reparer_mots_coupes(p[champ] for p in prelevements)
+    for p in prelevements:
+        if p[champ]:
+            p[champ] = conclusions[p[champ]]
+    return conclusions
 
 
 def taux_valeurs_manquantes(jeux: dict[str, list[dict]]) -> dict[str, float]:
@@ -521,20 +526,15 @@ def nettoyer_lot(
     manifeste, lignes = lire_lot_brut(source)
     resultat = nettoyer_lignes(lignes, perimetre)
 
-    # Dossier .tmp puis renommage : une relance repart d'un dossier vide, sans fichier
-    # (rapport_qualite.json, chargement.json) laissé par une tentative précédente.
-    cible = zone_nettoyee / source.relative_to(zone_brute)
-    tmp = cible.with_name(cible.name + ".tmp")
-    shutil.rmtree(tmp, ignore_errors=True)
-    tmp.mkdir(parents=True)
-    for jeu, fichier in FICHIERS.items():
-        ecrire_jeu(tmp / fichier, jeu, resultat[jeu])
     resume = {**resultat["resume"], "run_id": manifeste["run_id"],
               "count_annonce": manifeste["count_annonce"], "lot_brut": str(source)}
-    (tmp / RESUME).write_text(json.dumps(resume, ensure_ascii=False, indent=2),
-                              encoding="utf-8")
-    shutil.rmtree(cible, ignore_errors=True)
-    tmp.rename(cible)
+    # Dossier neuf : une relance efface rapport_qualite.json et chargement.json de la
+    # tentative précédente.
+    cible = zone_nettoyee / source.relative_to(zone_brute)
+    with dossier_atomique(cible) as tmp:
+        for jeu, fichier in FICHIERS.items():
+            ecrire_jeu(tmp / fichier, jeu, resultat[jeu])
+        ecrire_json(tmp / RESUME, resume)
     log.info("Lot nettoyé : %d mesures, %d prélèvements, %d stations, %d paramètres, "
              "%d rejets %s", resume["nb_analyses"], resume["nb_prelevements"],
              resume["nb_stations"], resume["nb_parametres"], resume["nb_rejets"],

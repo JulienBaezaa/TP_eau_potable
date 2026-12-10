@@ -104,6 +104,11 @@ _RACINE = Path(__file__).resolve().parents[2]
 STOCKAGE = Stockage(data_dir=Path(os.getenv("EAU_DATA_DIR", str(_RACINE / "data"))))
 
 
+# Niveaux des contrôles qualité : un contrôle critique en échec bloque le chargement,
+# un avertissement est seulement consigné.
+CRITIQUE, AVERTISSEMENT = "critique", "avertissement"
+
+
 @dataclass(frozen=True)
 class SeuilsQualite:
     """Seuils des contrôles de qualité (voir docs/02_pipeline.md §5)."""

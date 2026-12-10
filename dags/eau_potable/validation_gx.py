@@ -7,11 +7,10 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from eau_potable.config import SEUILS, SeuilsQualite
-from eau_potable.nettoyage import FICHIERS, STATUTS, TYPES_STATION
+from eau_potable.config import AVERTISSEMENT, CRITIQUE, SEUILS, SeuilsQualite
+from eau_potable.nettoyage import CODES_CONFORMITE, FICHIERS, STATUTS, TYPES_STATION
 
 OUTIL = "great_expectations"
-CRITIQUE, AVERTISSEMENT = "critique", "avertissement"
 
 # Référentiel des règles
 
@@ -19,12 +18,6 @@ COLONNES_OBLIGATOIRES_MESURE = (
     "cle_analyse", "code_prelevement", "code_station", "code_parametre", "code_lieu_analyse",
     "code_unite", "date_jour",
 )
-COLONNES_CONFORMITE = {  # nom court du contrôle → colonne de prelevements
-    "limites_bact": "conformite_limites_bact_prelevement",
-    "limites_pc": "conformite_limites_pc_prelevement",
-    "references_bact": "conformite_references_bact_prelevement",
-    "references_pc": "conformite_references_pc_prelevement",
-}
 # Valeurs possibles des colonnes de l'API (spécification + exploration, docs/01_source_donnees.md).
 VALEURS_TYPE_PARAMETRE = ["N", "O"]  # quantitatif, qualitatif
 VALEURS_LIEU_ANALYSE = ["T", "L"]  # terrain, laboratoire
@@ -90,7 +83,7 @@ def _regles_prelevements() -> list:
                                            meta=_meta("format_mois")),
         *(gxe.ExpectColumnValuesToBeInSet(column=colonne, value_set=VALEURS_CONFORMITE,
                                           meta=_meta(f"domaine_conformite_{nom}"))
-          for nom, colonne in COLONNES_CONFORMITE.items()),
+          for nom, colonne in CODES_CONFORMITE.items()),
     ]
 
 
