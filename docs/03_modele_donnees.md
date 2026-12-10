@@ -59,7 +59,7 @@ erDiagram
     prelevement_reseau {
         TEXT code_prelevement PK
         TEXT code_reseau PK
-        TEXT debit
+        REAL debit_pct
     }
 ```
 

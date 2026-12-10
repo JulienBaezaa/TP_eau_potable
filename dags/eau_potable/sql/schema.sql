@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS prelevement_reseau (
     code_prelevement  TEXT NOT NULL REFERENCES fact_prelevement (code_prelevement),
     code_reseau       TEXT NOT NULL,
     nom_reseau        TEXT,
-    debit             TEXT,
+    debit_pct         REAL,  -- part du débit de l'installation vers cette UDI, en %
     PRIMARY KEY (code_prelevement, code_reseau)
 );
 

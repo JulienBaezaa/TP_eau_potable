@@ -1,6 +1,12 @@
 import pytest
 
-from eau_potable.nettoyage import interpreter_resultat, nettoyer_lignes
+from eau_potable.nettoyage import (
+    decimale_virgule,
+    interpreter_resultat,
+    nettoyer_lignes,
+    pourcentage,
+    reparer_mots_coupes,
+)
 
 
 @pytest.mark.parametrize("alpha, num, type_p, attendu", [
@@ -42,8 +48,45 @@ def test_reseaux_dedoublonnes_par_prelevement(lignes, perimetre):
         l["code_installation_amont"] = "I9"
         l["reseaux"] = [{"code": "R1", "nom": "A"}, {"code": "R2", "nom": "B", "debit": "70 %"}]
     r = nettoyer_lignes(lignes, perimetre)
-    assert {(x["code_prelevement"], x["code_reseau"]) for x in r["prelevement_reseau"]} == {
-        ("P1", "R1"), ("P1", "R2")}
+    assert {(x["code_prelevement"], x["code_reseau"], x["debit_pct"])
+            for x in r["prelevement_reseau"]} == {("P1", "R1", None), ("P1", "R2", 70.0)}
+
+
+@pytest.mark.parametrize("texte, attendu", [
+    ("70 %", 70.0), ("100%", 100.0), ("12,5 %", 12.5), (None, None), ("beaucoup", None),
+])
+def test_pourcentage(texte, attendu):
+    assert pourcentage(texte) == attendu
+
+
+def test_decimale_virgule_uniformise_les_limites():
+    assert decimale_virgule("<=0.1 µg/L") == decimale_virgule("<=0,1 µg/L") == "<=0,1 µg/L"
+    assert decimale_virgule(None) is None
+
+
+def test_mots_coupes_recolles_sans_souder_de_vrais_mots():
+    textes = [
+        "Contrôle réalisé à la sui te d'un non-respect sur le prélèvem ent du 12/03 .",
+        "Contrôle réalisé à la suite d'un prélèvement conforme.Cependant, de la chlore.",
+        "Le prélèvement de la semaine.",
+    ]
+    r = reparer_mots_coupes(textes)
+    assert r[textes[0]] == ("Contrôle réalisé à la suite d'un non-respect sur le "
+                            "prélèvement du 12/03.")
+    assert r[textes[1]] == ("Contrôle réalisé à la suite d'un prélèvement conforme. "
+                            "Cependant, de la chlore.")
+    assert r[textes[2]] == textes[2]  # « de la » : deux vrais mots, jamais soudés
+
+
+def test_conclusion_reparee_dans_les_prelevements(lignes, perimetre):
+    for l in lignes:
+        l["conclusion_conformite_prelevement"] = "Eau conforme pour l'ensemble des paramè tres."
+    lignes[0]["code_prelevement"] = "AUTRE"
+    lignes[0]["conclusion_conformite_prelevement"] = "Mesure des paramètres."
+    r = nettoyer_lignes(lignes, perimetre)
+    assert {p["conclusion_conformite_prelevement"] for p in r["prelevements"]} == {
+        "Eau conforme pour l'ensemble des paramètres.", "Mesure des paramètres."}
+    assert r["resume"]["nb_conclusions_reparees"] == 1
 
 
 @pytest.mark.parametrize("modif, motif", [

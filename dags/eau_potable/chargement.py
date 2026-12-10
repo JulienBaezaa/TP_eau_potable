@@ -78,6 +78,14 @@ def _migrer(conn: sqlite3.Connection) -> None:
     colonnes = {r[1] for r in conn.execute("PRAGMA table_info(run_audit)")}
     if "source_donnees" not in colonnes:
         conn.execute("ALTER TABLE run_audit ADD COLUMN source_donnees TEXT")
+    # « debit » texte (« 70 % ») remplacé par « debit_pct » numérique.
+    colonnes = {r[1] for r in conn.execute("PRAGMA table_info(prelevement_reseau)")}
+    if "debit" in colonnes:
+        conn.execute("ALTER TABLE prelevement_reseau ADD COLUMN debit_pct REAL")
+        conn.execute("UPDATE prelevement_reseau "
+                     "SET debit_pct = CAST(TRIM(REPLACE(debit, '%', '')) AS REAL) "
+                     "WHERE debit IS NOT NULL")
+        conn.execute("ALTER TABLE prelevement_reseau DROP COLUMN debit")
 
 
 def _vers_sqlite(v):

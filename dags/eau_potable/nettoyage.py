@@ -63,6 +63,7 @@ _TYPES = {  # colonnes non textuelles ; toutes les autres sont des chaînes
     "resultat_numerique": _REEL,
     "valeur_numerique": _REEL,
     "seuil": _REEL,
+    "debit_pct": _REEL,
     "date_prelevement": pa.timestamp("s"),  # heure locale, sans fuseau (le « Z » est décoratif)
     "date_jour": pa.date32(),
 }
@@ -72,7 +73,7 @@ COLONNES = {
                      "mois", *CHAMPS_CONFORMITE),
     "stations": CHAMPS_STATION,
     "parametres": CHAMPS_PARAMETRE,
-    "prelevement_reseau": ("code_prelevement", "code_reseau", "nom_reseau", "debit"),
+    "prelevement_reseau": ("code_prelevement", "code_reseau", "nom_reseau", "debit_pct"),
     "rejets": ("motif", "ligne_brute"),
 }
 SCHEMAS = {
@@ -86,6 +87,12 @@ STATUTS = ("quantifie", "inferieur_seuil", "superieur_seuil", "qualitatif", "non
 TYPES_STATION = ("reseau", "installation")
 _NOMBRE = re.compile(r"-?\d+(?:[.,]\d+)?")
 _ESPACES = re.compile(r"\s+")
+_POURCENTAGE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
+_DECIMALE_POINT = re.compile(r"(?<=\d)\.(?=\d)")
+# Ponctuation retirée pour comparer un mot au vocabulaire (le trait d'union reste).
+_PONCTUATION = ".,;:!?()«»\"'’"
+_ESPACE_AVANT_POINT = re.compile(r" +(?=[.,])")
+_POINT_COLLE = re.compile(r"\.(?=[A-ZÀ-Ý])")  # « mesurés.Cependant » ; « 0.5 » épargné
 
 
 def normaliser_texte(v):
@@ -94,6 +101,59 @@ def normaliser_texte(v):
         v = _ESPACES.sub(" ", v).strip()
         return v or None
     return v
+
+
+def decimale_virgule(v: str | None) -> str | None:
+    """« <=0.1 µg/L » → « <=0,1 µg/L » : la source mélange les deux séparateurs."""
+    return _DECIMALE_POINT.sub(",", v) if v else v
+
+
+def pourcentage(v: str | None) -> float | None:
+    """« 70 % » → 70.0 ; None si absent ou illisible."""
+    m = _POURCENTAGE.fullmatch(v) if v else None
+    return float(m.group(1).replace(",", ".")) if m else None
+
+
+def _coeur(mot: str) -> str:
+    return mot.strip(_PONCTUATION).lower()
+
+
+def reparer_mots_coupes(textes) -> dict[str, str]:
+    """Recolle les mots coupés par un espace parasite ; renvoie {texte: texte réparé}.
+
+    La conclusion ARS a été mise en forme à largeur fixe puis aplatie : un espace tombe
+    au milieu des mots (« sui te », « prélèvem ent »). Le vocabulaire est celui du lot
+    lui-même : « a b » devient « ab » si « ab » y figure et si « a » (ou « b ») n'est
+    jamais qu'un fragment, c.-à-d. toujours collé à son voisin pour former un mot connu.
+    Deux vrais mots voisins (« de la ») ne sont donc jamais soudés.
+    """
+    textes = sorted({t for t in textes if t})
+    jetons = [t.split(" ") for t in textes]
+    vocabulaire = {_coeur(m) for js in jetons for m in js}
+    suivants, precedents = defaultdict(set), defaultdict(set)
+    for js in jetons:
+        for a, b in zip(js, js[1:], strict=False):
+            suivants[_coeur(a)].add(_coeur(b))
+            precedents[_coeur(b)].add(_coeur(a))
+
+    def soudable(a: str, b: str) -> bool:
+        if a[-1] in _PONCTUATION or b[0] in _PONCTUATION or _coeur(a + b) not in vocabulaire:
+            return False
+        ga, db = _coeur(a), _coeur(b)
+        return (all(ga + s in vocabulaire for s in suivants[ga])
+                or all(p + db in vocabulaire for p in precedents[db]))
+
+    repares = {}
+    for texte, js in zip(textes, jetons, strict=True):
+        mots = [js[0]]
+        for b in js[1:]:
+            if soudable(mots[-1], b):
+                mots[-1] += b
+            else:
+                mots.append(b)
+        repare = _ESPACE_AVANT_POINT.sub("", " ".join(mots))
+        repares[texte] = _POINT_COLLE.sub(". ", repare)
+    return repares
 
 
 def _nombre(texte: str) -> float | None:
@@ -195,6 +255,7 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
     reseaux: dict[tuple[str, str], dict] = {}
     empreintes: dict[str, str] = {}  # cle_analyse → contenu de la 1re ligne retenue
     statuts: Counter = Counter()
+    debits_illisibles: set[str] = set()  # texte de débit non converti en %
 
     def rejeter(motif: str, brute: dict) -> None:
         rejets.append({"motif": motif, "ligne_brute": json.dumps(brute, ensure_ascii=False)})
@@ -237,8 +298,10 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
             "seuil": seuil,
         })
         stations.observer(station["code_station"], quand, station)
-        parametres.observer(ligne["code_parametre"], quand,
-                            {c: ligne.get(c) for c in CHAMPS_PARAMETRE})
+        attributs_parametre = {c: ligne.get(c) for c in CHAMPS_PARAMETRE}
+        for c in ("limite_qualite_parametre", "reference_qualite_parametre"):
+            attributs_parametre[c] = decimale_virgule(attributs_parametre[c])
+        parametres.observer(ligne["code_parametre"], quand, attributs_parametre)
 
         code = ligne["code_prelevement"]
         attributs = {c: ligne.get(c) for c in CHAMPS_PRELEVEMENT}
@@ -253,13 +316,25 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
         })
         for r in brute.get("reseaux") or []:
             code_reseau = normaliser_texte(r.get("code"))
-            if code_reseau:
-                reseaux.setdefault((code, code_reseau), {
+            if code_reseau and (code, code_reseau) not in reseaux:
+                debit = normaliser_texte(r.get("debit"))
+                debit_pct = pourcentage(debit)
+                if debit and debit_pct is None:
+                    debits_illisibles.add(debit)
+                reseaux[(code, code_reseau)] = {
                     "code_prelevement": code,
                     "code_reseau": code_reseau,
                     "nom_reseau": normaliser_texte(r.get("nom")),
-                    "debit": normaliser_texte(r.get("debit")),
-                })
+                    "debit_pct": debit_pct,
+                }
+
+    # Après la boucle : le vocabulaire de réparation est celui de tout le lot.
+    conclusions = reparer_mots_coupes(
+        p["conclusion_conformite_prelevement"] for p in prelevements.values())
+    for p in prelevements.values():
+        if p["conclusion_conformite_prelevement"]:
+            p["conclusion_conformite_prelevement"] = conclusions[
+                p["conclusion_conformite_prelevement"]]
 
     incoherents = sorted(c for c, v in variantes_prelevement.items() if len(v) > 1)
     stations_instables, parametres_instables = stations.instables(), parametres.instables()
@@ -276,6 +351,9 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
         "nb_doublons_exacts": par_motif[DOUBLON_EXACT],
         "nb_doublons_conflictuels": par_motif[DOUBLON_CONFLICTUEL],
         "statuts_resultat": {s: statuts.get(s, 0) for s in STATUTS},
+        "nb_conclusions_distinctes": len(conclusions),
+        "nb_conclusions_reparees": sum(a != b for a, b in conclusions.items()),
+        "debits_illisibles": sorted(debits_illisibles)[:20],
         "prelevements_attributs_incoherents": incoherents[:20],
         "nb_prelevements_attributs_incoherents": len(incoherents),
         "stations_attributs_variables": stations_instables[:20],

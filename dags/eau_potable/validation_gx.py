@@ -111,6 +111,17 @@ def _regles_parametres() -> list:
     ]
 
 
+def _regles_prelevement_reseau() -> list:
+    from great_expectations import expectations as gxe
+
+    return [
+        gxe.ExpectCompoundColumnsToBeUnique(column_list=["code_prelevement", "code_reseau"],
+                                            meta=_meta("unicite_prelevement_reseau")),
+        gxe.ExpectColumnValuesToBeBetween(column="debit_pct", min_value=0, max_value=100,
+                                          meta=_meta("plage_debit_pct", AVERTISSEMENT)),
+    ]
+
+
 def construire_regles(seuils: SeuilsQualite = SEUILS) -> dict[str, list]:
     """Règles GX par jeu de la zone nettoyée (clés de FICHIERS)."""
     return {
@@ -118,6 +129,7 @@ def construire_regles(seuils: SeuilsQualite = SEUILS) -> dict[str, list]:
         "prelevements": _regles_prelevements(),
         "stations": _regles_stations(),
         "parametres": _regles_parametres(),
+        "prelevement_reseau": _regles_prelevement_reseau(),
     }
 
 
