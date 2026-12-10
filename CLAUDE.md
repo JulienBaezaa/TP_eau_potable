@@ -20,6 +20,10 @@ docker compose up -d                     # DAG "qualite_eau_potable", no login
 # Streamlit visualisation (reads data/eau_potable.db, creates .venv on first run)
 ./visualisation.sh                       # http://localhost:8501
 
+# Deployed visualisation on Render (render.yaml): the pipeline stays on SQLite, the site reads a
+# PostgreSQL copy. Publish it with Render's "External Database URL" (app reads it if DATABASE_URL set)
+DATABASE_URL='postgresql://...' .venv/bin/python visualisation/publier_postgres.py
+
 # API exploration / profiling (writes docs/exploration_stats.json, cache in exploration/.cache/)
 python exploration/explore_api.py [--refresh]
 ```

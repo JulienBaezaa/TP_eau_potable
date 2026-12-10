@@ -1,11 +1,13 @@
-"""Consultation des données nettoyées (base SQLite).
+"""Consultation des données nettoyées.
 
 Lancer depuis la racine du dépôt :
 
     .venv/bin/streamlit run visualisation/app.py
 
-La base lue est data/eau_potable.db, ou le fichier indiqué par la variable
-d'environnement EAU_DB_PATH (utilisé pour le déploiement sur Render).
+Deux sources possibles, toujours en lecture seule :
+- par défaut, la base SQLite du pipeline, data/eau_potable.db ;
+- si la variable DATABASE_URL est définie, la copie PostgreSQL publiée par
+  visualisation/publier_postgres.py (déploiement sur Render, voir render.yaml).
 """
 
 import os
@@ -17,7 +19,11 @@ import pandas as pd
 import streamlit as st
 
 RACINE = Path(__file__).resolve().parents[1]
-BASE = Path(os.environ.get("EAU_DB_PATH") or RACINE / "data" / "eau_potable.db").resolve()
+BASE = RACINE / "data" / "eau_potable.db"
+URL_POSTGRES = os.environ.get("DATABASE_URL", "")
+POSTGRES = bool(URL_POSTGRES)
+# Recherche insensible à la casse : LIKE l'est déjà en SQLite, pas en PostgreSQL
+LIKE = "ILIKE" if POSTGRES else "LIKE"
 
 STATUTS = {
     "inferieur_seuil": "< seuil",
@@ -44,9 +50,26 @@ def pourcentage(libelle: str) -> st.column_config.ProgressColumn:
     return st.column_config.ProgressColumn(libelle, min_value=0, max_value=100, format="%.1f %%")
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_resource(show_spinner=False)
+def moteur_postgres():
+    """Pool de connexions PostgreSQL, en lecture seule, partagé par les sessions."""
+    from sqlalchemy import create_engine  # importé seulement en mode PostgreSQL
+
+    # Render fournit postgres:// ou postgresql:// ; SQLAlchemy veut le pilote explicite
+    url = URL_POSTGRES.replace("postgres://", "postgresql://", 1)
+    url = url.replace("postgresql://", "postgresql+psycopg://", 1)
+    return create_engine(
+        url,
+        pool_pre_ping=True,
+        connect_args={"options": "-c default_transaction_read_only=on"},
+    )
+
+
+@st.cache_data(show_spinner=False, ttl=600)
 def lire(requete: str, params: tuple = ()) -> pd.DataFrame:
-    # Lecture seule : l'app ne modifie jamais la base (disque éphémère sur Render)
+    """Les requêtes sont écrites avec des paramètres « ? » (style SQLite)."""
+    if POSTGRES:
+        return pd.read_sql_query(requete.replace("?", "%s"), moteur_postgres(), params=params)
     connexion = sqlite3.connect(f"{BASE.as_uri()}?mode=ro", uri=True)
     try:
         return pd.read_sql_query(requete, connexion, params=params)
@@ -59,19 +82,24 @@ def main() -> None:
     st.title("💧 Qualité de l'eau potable")
     st.caption("Ille-et-Vilaine · 1er janvier au 30 juin 2026 · données nettoyées")
 
-    if not BASE.is_file():
+    if not POSTGRES and not BASE.is_file():
         st.error(f"Base introuvable : {BASE}. Lance d'abord le DAG pour la produire.")
         return
 
-    volume = lire(
-        """
-        SELECT
-            (SELECT COUNT(*) FROM v_mesures) AS analyses,
-            (SELECT COUNT(*) FROM v_prelevements) AS prelevements,
-            (SELECT COUNT(DISTINCT code_commune) FROM v_prelevements) AS communes,
-            (SELECT COUNT(*) FROM rejets) AS rejets
-        """
-    ).iloc[0]
+    try:
+        volume = lire(
+            """
+            SELECT
+                (SELECT COUNT(*) FROM v_mesures) AS analyses,
+                (SELECT COUNT(*) FROM v_prelevements) AS prelevements,
+                (SELECT COUNT(DISTINCT code_commune) FROM v_prelevements) AS communes,
+                (SELECT COUNT(*) FROM rejets) AS rejets
+            """
+        ).iloc[0]
+    except Exception as erreur:  # base PostgreSQL injoignable ou pas encore publiée
+        st.error(f"Lecture de la base impossible ({type(erreur).__name__}).")
+        st.caption("En mode PostgreSQL, lance d'abord visualisation/publier_postgres.py.")
+        return
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("🧪 Analyses", f"{int(volume.analyses):,}".replace(",", " "), border=True)
@@ -233,7 +261,7 @@ def afficher_parametres() -> None:
     """
     params: tuple = ()
     if recherche.strip():
-        requete += " AND libelle_parametre LIKE ?"
+        requete += f" AND libelle_parametre {LIKE} ?"
         params = (f"%{recherche.strip()}%",)
     requete += " ORDER BY nb_analyses DESC"
     st.dataframe(

@@ -3,8 +3,6 @@ exploration/.cache/
 data/
 *.sqlite
 *.db
-# Exception : instantané lu par la visualisation déployée (render.yaml)
-!visualisation/eau_potable.db
 
 # Environnements et caches Python
 .venv/
