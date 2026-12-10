@@ -23,3 +23,9 @@ airflow.cfg
 
 # Fichiers système
 .directory
+
+# Caches d'outils et fichiers temporaires
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.~lock.*#
