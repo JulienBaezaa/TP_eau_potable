@@ -23,6 +23,22 @@ STATUTS = {
     "superieur_seuil": "> seuil",
 }
 
+# Palette alignée sur le thème de .streamlit/config.toml
+BLEU = "#0077b6"
+BLEU_CLAIR = "#00b4d8"
+COULEURS_STATUTS = {
+    "< seuil": "#90e0ef",
+    "Quantifié": BLEU,
+    "Qualitatif": BLEU_CLAIR,
+    "Non mesuré": "#adb5bd",
+    "> seuil": "#e76f51",
+}
+
+
+def pourcentage(libelle: str) -> st.column_config.ProgressColumn:
+    """Colonne de taux (0 à 100 %) affichée en barre de progression."""
+    return st.column_config.ProgressColumn(libelle, min_value=0, max_value=100, format="%.1f %%")
+
 
 @st.cache_data(show_spinner=False)
 def lire(requete: str, params: tuple = ()) -> pd.DataFrame:
@@ -31,8 +47,8 @@ def lire(requete: str, params: tuple = ()) -> pd.DataFrame:
 
 
 def main() -> None:
-    st.set_page_config(page_title="Eau potable 35", layout="wide")
-    st.title("Qualité de l'eau potable")
+    st.set_page_config(page_title="Eau potable 35", page_icon="💧", layout="wide")
+    st.title("💧 Qualité de l'eau potable")
     st.caption("Ille-et-Vilaine · 1er janvier au 30 juin 2026 · données nettoyées")
 
     if not BASE.is_file():
@@ -50,10 +66,10 @@ def main() -> None:
     ).iloc[0]
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Analyses", f"{int(volume.analyses):,}".replace(",", " "))
-    c2.metric("Prélèvements", f"{int(volume.prelevements):,}".replace(",", " "))
-    c3.metric("Communes", int(volume.communes))
-    c4.metric("Lignes rejetées", int(volume.rejets))
+    c1.metric("🧪 Analyses", f"{int(volume.analyses):,}".replace(",", " "), border=True)
+    c2.metric("🚰 Prélèvements", f"{int(volume.prelevements):,}".replace(",", " "), border=True)
+    c3.metric("📍 Communes", int(volume.communes), border=True)
+    c4.metric("🗑️ Lignes rejetées", int(volume.rejets), border=True)
 
     vue, communes, parametres, detail = st.tabs(
         ["Vue d'ensemble", "Communes", "Paramètres", "Détail d'une analyse"]
@@ -92,28 +108,42 @@ def afficher_vue() -> None:
         st.subheader("Comment les résultats ont été lus")
         st.altair_chart(
             alt.Chart(statuts)
-            .mark_bar()
+            .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
             .encode(
-                x=alt.X("statut:N", sort="-y", title=None),
+                x=alt.X("statut:N", sort="-y", title=None, axis=alt.Axis(labelAngle=0)),
                 y=alt.Y("nb:Q", title="Analyses"),
-                tooltip=["statut", "nb"],
+                color=alt.Color(
+                    "statut:N",
+                    scale=alt.Scale(
+                        domain=list(COULEURS_STATUTS), range=list(COULEURS_STATUTS.values())
+                    ),
+                    legend=None,
+                ),
+                tooltip=[
+                    alt.Tooltip("statut", title="Statut"),
+                    alt.Tooltip("nb", title="Analyses"),
+                ],
             )
             .properties(height=320),
             width="stretch",
         )
         st.info(
-            "Un résultat « < seuil » n'est pas un zéro. "
+            icon="ℹ️",
+            body="Un résultat « < seuil » n'est pas un zéro. "
             "La valeur numérique reste vide, et le seuil est stocké à part."
         )
     with droite:
         st.subheader("Prélèvements par mois")
         st.altair_chart(
             alt.Chart(mois)
-            .mark_bar()
+            .mark_bar(color=BLEU, cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
             .encode(
-                x=alt.X("mois:N", title=None),
+                x=alt.X("mois:N", title=None, axis=alt.Axis(labelAngle=0)),
                 y=alt.Y("prelevements:Q", title="Prélèvements"),
-                tooltip=["mois", "prelevements"],
+                tooltip=[
+                    alt.Tooltip("mois", title="Mois"),
+                    alt.Tooltip("prelevements", title="Prélèvements"),
+                ],
             )
             .properties(height=320),
             width="stretch",
@@ -143,8 +173,8 @@ def afficher_communes() -> None:
             "nb_prelevements": "Prélèvements",
             "nb_analyses": "Analyses",
             "nb_prelevements_nc_limites": "Non conformes (limites)",
-            "taux_conformite_limites_pc_pct": "Conformité physico-chimie %",
-            "taux_conformite_limites_bact_pct": "Conformité bactério %",
+            "taux_conformite_limites_pc_pct": pourcentage("Conformité physico-chimie"),
+            "taux_conformite_limites_bact_pct": pourcentage("Conformité bactério"),
         },
     )
 
@@ -161,13 +191,31 @@ def afficher_communes() -> None:
         ORDER BY date_prelevement
         """
     )
-    st.dataframe(non_conformes, width="stretch", hide_index=True)
+    if non_conformes.empty:
+        st.success("Aucun prélèvement non conforme aux limites sur la période.", icon="✅")
+    else:
+        st.warning(f"{len(non_conformes)} prélèvement(s) non conforme(s) aux limites.", icon="⚠️")
+        st.dataframe(
+            non_conformes,
+            width="stretch",
+            hide_index=True,
+            column_config={
+                "nom_commune": "Commune",
+                "date_prelevement": "Date",
+                "code_prelevement": "Prélèvement",
+                "bacterio": "Bactério",
+                "physico_chimie": "Physico-chimie",
+                "nom_distributeur": "Distributeur",
+            },
+        )
 
 
 def afficher_parametres() -> None:
     st.subheader("Paramètres sur les 6 mois")
     st.caption("Le minimum et le maximum ne portent que sur les résultats vraiment quantifiés.")
-    recherche = st.text_input("Filtrer par nom", placeholder="ex. nitrates, plomb, escherichia")
+    recherche = st.text_input(
+        "Filtrer par nom", placeholder="ex. nitrates, plomb, escherichia", icon="🔎"
+    )
     requete = """
         SELECT libelle_parametre, nb_analyses, nb_prelevements, nb_communes,
                nb_quantifies, nb_inferieurs_seuil, taux_quantification_pct,
@@ -191,7 +239,7 @@ def afficher_parametres() -> None:
             "nb_communes": "Communes",
             "nb_quantifies": "Quantifiés",
             "nb_inferieurs_seuil": "< seuil",
-            "taux_quantification_pct": "Taux de quantification %",
+            "taux_quantification_pct": pourcentage("Taux de quantification"),
             "unite": "Unité",
             "valeur_min_quantifiee": "Min quantifié",
             "valeur_max_quantifiee": "Max quantifié",

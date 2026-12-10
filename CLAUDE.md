@@ -17,6 +17,9 @@ ruff check dags tests                    # line-length 100, rules E,F,I,B
 # Run the DAG: Airflow 3.4 standalone in Docker, UI at http://localhost:8080
 docker compose up -d                     # DAG "qualite_eau_potable", no login
 
+# Streamlit visualisation (reads data/eau_potable.db, creates .venv on first run)
+./visualisation.sh                       # http://localhost:8501
+
 # API exploration / profiling (writes docs/exploration_stats.json, cache in exploration/.cache/)
 python exploration/explore_api.py [--refresh]
 ```

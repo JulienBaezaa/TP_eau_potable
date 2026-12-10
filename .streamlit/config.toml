@@ -1,2 +1,16 @@
 [browser]
 gatherUsageStats = false
+
+# Thème clair aux tons « eau » (bleus)
+[theme]
+base = "light"
+primaryColor = "#0077b6"
+backgroundColor = "#f7fbfd"
+secondaryBackgroundColor = "#e6f2f8"
+textColor = "#1b2a36"
+borderColor = "#cfe3ee"
+linkColor = "#0077b6"
+font = "sans-serif"
+baseRadius = "medium"
+showWidgetBorder = true
+chartCategoricalColors = ["#0077b6", "#00b4d8", "#90e0ef", "#f4a261", "#e76f51"]

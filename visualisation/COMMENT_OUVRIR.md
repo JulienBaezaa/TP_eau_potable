@@ -19,19 +19,7 @@ Tu dois lancer le site sur le tien.
 - Glisse le dossier `TP_eau_potable` dans la fenêtre Terminal.
 - Le Terminal écrit un chemin. Appuie sur Entrée.
 
-## 3. Installe, une seule fois
-
-Copie cette ligne, colle-la dans le Terminal, appuie sur Entrée.
-Attends. Ça peut prendre une minute. Ne ferme pas la fenêtre.
-
-```bash
-python3 -m venv .venv && .venv/bin/pip install streamlit pandas
-```
-
-Si ça écrit `Successfully installed`, c'est bon.
-Si ça écrit une erreur rouge, envoie la photo du Terminal.
-
-## 4. Le fichier des données
+## 3. Le fichier des données
 
 Dans le dossier `TP_eau_potable`, ouvre `data`.
 Tu dois voir un fichier qui s'appelle exactement `eau_potable.db`.
@@ -42,13 +30,16 @@ Pose-le dans `data`. Ne change pas son nom.
 
 Sans ce fichier, le site s'ouvre mais il dit « Base introuvable ».
 
-## 5. Lance le site
+## 4. Lance le site
 
 Copie, colle, Entrée :
 
 ```bash
-.venv/bin/streamlit run visualisation/app.py
+./visualisation.sh
 ```
+
+La première fois, le script installe ce qu'il faut. Ça peut prendre une minute.
+Ne ferme pas la fenêtre. Les fois suivantes, le site s'ouvre tout de suite.
 
 Le Terminal écrit une ligne :
 
@@ -61,7 +52,7 @@ Ne l'invente pas.
 
 Ouvre Chrome ou Safari. Colle cette adresse. Entrée.
 
-## 6. Laisse le Terminal ouvert
+## 5. Laisse le Terminal ouvert
 
 Tant que le site est ouvert, ne ferme pas le Terminal.
 Si tu le fermes, le site s'arrête.
@@ -71,6 +62,8 @@ Pour l'arrêter : clique dans le Terminal, puis appuie sur `Ctrl` et `C` en mêm
 ## Si ça coince
 
 - Le Terminal demande un e-mail. N'écris rien. Appuie sur Entrée.
-- La page dit « Base introuvable ». Le fichier `data/eau_potable.db` n'est pas là. Retourne à l'étape 4.
+- La page dit « Base introuvable ». Le fichier `data/eau_potable.db` n'est pas là. Retourne à l'étape 3.
+- `permission denied: ./visualisation.sh`. Tape `bash visualisation.sh` à la place.
+- Une erreur rouge pendant l'installation. Envoie la photo du Terminal.
 - `command not found: python3`. Ton Mac n'a pas Python. Dis-le, on le fera ensemble.
 - Tu es dans `tp-eau-potables` sans le dossier `visualisation`. Remonte à l'étape 2.
