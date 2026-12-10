@@ -20,7 +20,6 @@ AGREGATS_DIR = SQL_DIR / "agregats"
 
 def construire_agregats(base: Path = STOCKAGE.base_sqlite,
                         dossier_sql: Path = AGREGATS_DIR) -> dict[str, int]:
-    """Exécute les scripts d'agrégats ; échoue si une table produite est vide."""
     fichiers = sorted(dossier_sql.glob("*.sql"))
     script = "\n".join(f.read_text(encoding="utf-8") for f in fichiers)
     tables = [f.stem.split("_", 1)[1] for f in fichiers]  # « 01_agg_x » → « agg_x »

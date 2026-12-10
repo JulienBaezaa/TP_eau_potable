@@ -14,11 +14,11 @@ distribuée (API Hub'Eau), les fiabilise et produit des indicateurs territoriaux
 
 | Partie | Statut | Documentation |
 |---|---|---|
-| 1. Source de données (exploration) | ✅ fait | [docs/01_source_donnees.md](docs/01_source_donnees.md) |
-| 2. Cahier des charges du pipeline (DAG) | ✅ fait | [docs/02_pipeline.md](docs/02_pipeline.md) |
-| 3. Modèle de données (étoile : `fact_mesure`, `dim_station`, `dim_parametre` + `fact_prelevement`) | ✅ fait | [docs/03_modele_donnees.md](docs/03_modele_donnees.md) |
-| Réponses aux questions Q1 à Q22 | ✅ fait | [notebooks/reponses_questions.ipynb](notebooks/reponses_questions.ipynb) |
-| 4. Indicateurs métier (export de synthèse + requête de validation) | ✅ fait | [docs/02_pipeline.md §7](docs/02_pipeline.md#7-agrégats-export-de-synthèse-validation-et-audit), [notebook](notebooks/reponses_questions.ipynb) |
+| 1. Source de données (exploration) | fait | [docs/01_source_donnees.md](docs/01_source_donnees.md) |
+| 2. Cahier des charges du pipeline (DAG) | fait | [docs/02_pipeline.md](docs/02_pipeline.md) |
+| 3. Modèle de données (étoile : `fact_mesure`, `dim_station`, `dim_parametre` + `fact_prelevement`) | fait | [docs/03_modele_donnees.md](docs/03_modele_donnees.md) |
+| Réponses aux questions Q1 à Q22 | fait | [notebooks/reponses_questions.ipynb](notebooks/reponses_questions.ipynb) |
+| 4. Indicateurs métier (export de synthèse + requête de validation) | fait | [docs/02_pipeline.md §7](docs/02_pipeline.md#7-agrégats-export-de-synthèse-validation-et-audit), [notebook](notebooks/reponses_questions.ipynb) |
 
 ## Arborescence
 
@@ -28,7 +28,7 @@ distribuée (API Hub'Eau), les fiabilise et produit des indicateurs territoriaux
 ├── dags/
 │   ├── qualite_eau_potable.py   # le DAG : orchestration seulement
 │   └── eau_potable/
-│       ├── config.py            # SEUL endroit où le périmètre et l'accès API sont définis
+│       ├── config.py            # seul endroit où le périmètre et l'accès API sont définis
 │       ├── hubeau_client.py     # HTTP : retries, pagination
 │       ├── extraction.py        # vérifier la source, extraire en zone brute
 │       ├── nettoyage.py         # zone brute → zone nettoyée

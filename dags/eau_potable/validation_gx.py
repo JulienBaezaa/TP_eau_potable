@@ -22,7 +22,7 @@ from eau_potable.nettoyage import FICHIERS, STATUTS, TYPES_STATION
 OUTIL = "great_expectations"
 CRITIQUE, AVERTISSEMENT = "critique", "avertissement"
 
-# --- Référentiel des règles ------------------------------------------------------------
+# Référentiel des règles
 
 COLONNES_OBLIGATOIRES_MESURE = (
     "cle_analyse", "code_prelevement", "code_station", "code_parametre", "code_lieu_analyse",
@@ -130,7 +130,7 @@ def construire_regles(seuils: SeuilsQualite = SEUILS) -> dict[str, list]:
     }
 
 
-# --- Exécution -------------------------------------------------------------------------
+# Exécution
 
 def _lire_parquet(chemin: Path):
     """Parquet nettoyé → DataFrame ; les types du schéma (SCHEMAS) sont conservés."""

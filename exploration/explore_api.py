@@ -49,9 +49,7 @@ DOCS_DIR = ROOT / "docs"
 log = logging.getLogger("exploration")
 
 
-# --------------------------------------------------------------------------- #
 # Accès HTTP
-# --------------------------------------------------------------------------- #
 def get_page(session: requests.Session, params: dict) -> requests.Response:
     """GET avec délai maximal et retries exponentiels sur erreurs transitoires.
 
@@ -81,9 +79,7 @@ def get_page(session: requests.Session, params: dict) -> requests.Response:
     raise RuntimeError(f"Source indisponible après {SOURCE.max_retries} tentatives")
 
 
-# --------------------------------------------------------------------------- #
 # Étape 1-2 : appel unitaire et échantillon
-# --------------------------------------------------------------------------- #
 def sauver_echantillon(session: requests.Session) -> dict:
     """Appel avec size=5 : on conserve la réponse brute complète + les en-têtes."""
     params = {**PERIMETRE.as_api_params(), "size": 5, "page": 1}
@@ -110,9 +106,7 @@ def sauver_echantillon(session: requests.Session) -> dict:
     return echantillon
 
 
-# --------------------------------------------------------------------------- #
 # Étape 3 : extraction complète paginée
-# --------------------------------------------------------------------------- #
 def extraire_tout(session: requests.Session, refresh: bool) -> tuple[list[dict], dict]:
     cache = CACHE_DIR / (
         f"resultats_dis_{PERIMETRE.code_departement}_"
@@ -163,9 +157,7 @@ def extraire_tout(session: requests.Session, refresh: bool) -> tuple[list[dict],
     return lignes, meta
 
 
-# --------------------------------------------------------------------------- #
 # Étape 4 : profilage
-# --------------------------------------------------------------------------- #
 def taux(n: int, total: int) -> float:
     return round(100 * n / total, 2) if total else 0.0
 
@@ -449,7 +441,6 @@ def profiler(lignes: list[dict], meta: dict) -> dict:
     }
 
 
-# --------------------------------------------------------------------------- #
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--refresh", action="store_true", help="ignorer le cache")

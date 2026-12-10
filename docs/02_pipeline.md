@@ -1,6 +1,6 @@
 # Partie 2 : cahier des charges du pipeline (DAG)
 
-> **Objectif** : un DAG Airflow lisible, découpé en tâches cohérentes, qui collecte,
+> Objectif : un DAG Airflow lisible, découpé en tâches cohérentes, qui collecte,
 > fiabilise et charge les données sans intervention manuelle, et qu'on peut relancer
 > sans corrompre la base.
 >
@@ -33,7 +33,7 @@ flowchart LR
 | `catchup` | `False` : pas de rattrapage, la fenêtre est fixée par la configuration, pas par la date d'exécution |
 | `max_active_runs` | 1 : SQLite n'accepte qu'un écrivain à la fois |
 | Retries par défaut | 2, délai 2 min avec backoff exponentiel ; timeout de 20 min par tâche |
-| XCom | uniquement des **chemins de lots** et des compteurs, jamais les données |
+| XCom | uniquement des chemins de lots et des compteurs, jamais les données |
 
 Le fichier du DAG ne contient que l'orchestration. Toute la logique vit dans le paquet
 `dags/eau_potable/`, testable sans Airflow (`pytest`). Le paquet est exclu de l'analyse
@@ -46,7 +46,7 @@ des DAG par `dags/.airflowignore`.
 | `verifier_source` | `extraction.verifier_source` | périmètre → `count` | périmètre invalide (6 à 12 mois, 1 département), source injoignable, `count = 0` | 2, toutes les 30 s |
 | `extraire_brut` | `extraction.extraire_brut` | API → `data/raw/<lot>/page_NNNN.json` + `manifest.json` | 4xx, 5xx persistants, `count` qui change entre pages, `Σ lignes ≠ count` | 2 |
 | `nettoyer` | `nettoyage.nettoyer_lot` | lot brut → `data/clean/<lot>/*.parquet` + `resume.json` | lot brut illisible | 0 (déterministe) |
-| `controler_qualite` | `qualite.controler_lot` + `validation_gx` | lot nettoyé → `rapport_qualite.json` (Python + Great Expectations) | un contrôle **critique** échoue (§5) | 0 (déterministe) |
+| `controler_qualite` | `qualite.controler_lot` + `validation_gx` | lot nettoyé → `rapport_qualite.json` (Python + Great Expectations) | un contrôle critique échoue (§5) | 0 (déterministe) |
 | `charger_sqlite` | `chargement.charger_lot` | lot validé → étoile SQLite (dimensions upsert, faits de la fenêtre remplacés) + `chargement.json` | lot non accepté, volumes en base ≠ lot, erreur SQL (rollback) | 2 |
 | `construire_agregats` | `agregats.construire_agregats` | base → `agg_qualite_commune`, `agg_parametres` | erreur SQL (rollback), table agrégée vide | 2 |
 | `publier_synthese` | `synthese.publier_synthese` | base → `data/exports/<lot>/synthese.json` + `synthese_communes.csv` | erreur SQL ou d'écriture | 2 |
@@ -58,17 +58,17 @@ dossier, ce qui garde l'historique et permet de rejouer une étape sur un lot do
 
 ## 3. Accès à la source
 
-* **Pagination** : boucle sur `page` avec `size = 5000` ; arrêt sur `next = null`, garde-fou si `data` est vide.
-* **Retries HTTP** (`hubeau_client.get_json`) : 4 tentatives, backoff 5 s → 10 s → 20 s sur
+* Pagination : boucle sur `page` avec `size = 5000` ; arrêt sur `next = null`, garde-fou si `data` est vide.
+* Retries HTTP (`hubeau_client.get_json`) : 4 tentatives, backoff 5 s → 10 s → 20 s sur
   429, 500, 502, 503, 504, timeout et erreur de connexion. Une 4xx (hors 429) échoue tout de suite.
-* **Cohérence** : `count` doit rester identique sur toutes les pages (sinon la source a bougé
+* Cohérence : `count` doit rester identique sur toutes les pages (sinon la source a bougé
   pendant l'extraction et la pagination par décalage a pu sauter ou dupliquer des lignes), et
   le total reçu doit être égal à `count`.
-* **Atomicité** : écriture dans `<lot>.tmp` puis renommage. Un lot partiel n'est jamais visible.
+* Atomicité : écriture dans `<lot>.tmp` puis renommage. Un lot partiel n'est jamais visible.
 * Deux niveaux de retry se complètent : le client absorbe les erreurs ponctuelles (502 isolé),
   Airflow relance la tâche entière en cas de panne plus longue.
 * Les incidents qu'un nouvel essai ne corrigera pas (4xx hors 429, source vide, périmètre invalide)
-  lèvent `AirflowFailException` : la tâche échoue **sans** consommer ses retries Airflow.
+  lèvent `AirflowFailException` : la tâche échoue sans consommer ses retries Airflow.
 
 ## 4. Nettoyage (zone nettoyée)
 
@@ -84,11 +84,11 @@ dossier, ce qui garde l'historique et permet de rejouer une étape sur un lot do
 | Dimensions : dernière version connue d'un membre (par date de prélèvement) | Un exploitant ou un libellé peut changer dans la fenêtre (SCD de type 1) |
 | Lignes inexploitables → `rejets.parquet` avec un motif et la ligne brute en JSON | Champ obligatoire vide, date invalide ou hors fenêtre, autre département |
 | Doublon de `cle_analyse` : 1re occurrence gardée, les suivantes → `rejets.parquet` (`doublon_exact` ou `doublon_conflictuel`) | Une copie exacte (pagination qui relit une ligne) ne fait rien perdre ; deux valeurs différentes pour la même clé ne permettent pas de choisir : le contrôle `doublons_conflictuels` bloque le lot |
-| Écriture en **Parquet** (zstd) avec un schéma explicite (`nettoyage.SCHEMAS`) | Les types survivent au fichier : réels en `float64`, `date_prelevement` en `timestamp`, `date_jour` en `date`, textes nuls = `null` et non chaîne vide. 5 fois plus léger que le CSV (2,2 Mo contre 11 Mo) |
-| Noms de colonnes de l'API **conservés** | Déjà en snake_case et définis par la spécification Hub'Eau : les renommer casserait le lien avec la documentation officielle. Les colonnes dérivées ont un nom propre au projet (`cle_analyse`, `statut_resultat`, `valeur_numerique`, `seuil`, `date_jour`, `mois`) ; les champs inutiles sont écartés (`libelle_parametre_maj`, `libelle_parametre_web`) |
+| Écriture en Parquet (zstd) avec un schéma explicite (`nettoyage.SCHEMAS`) | Les types survivent au fichier : réels en `float64`, `date_prelevement` en `timestamp`, `date_jour` en `date`, textes nuls = `null` et non chaîne vide. 5 fois plus léger que le CSV (2,2 Mo contre 11 Mo) |
+| Noms de colonnes de l'API conservés | Déjà en snake_case et définis par la spécification Hub'Eau : les renommer casserait le lien avec la documentation officielle. Les colonnes dérivées ont un nom propre au projet (`cle_analyse`, `statut_resultat`, `valeur_numerique`, `seuil`, `date_jour`, `mois`) ; les champs inutiles sont écartés (`libelle_parametre_maj`, `libelle_parametre_web`) |
 
 Résultat sur le périmètre réel : 22 037 quantifiés, 44 078 inférieurs au seuil, 16 supérieurs,
-2 976 qualitatifs, 75 non mesurés, **0 inconnu, 0 rejet**.
+2 976 qualitatifs, 75 non mesurés, 0 inconnu, 0 rejet.
 
 ## 5. Contrôles de qualité
 
@@ -115,13 +115,13 @@ Great Expectations est détaillée dans [04_great_expectations.md](04_great_expe
 | `unicite_code_station` / `unicite_code_parametre` | GX | critique | une ligne par membre de dimension |
 | `domaine_conformite_<type>` | GX | critique | valeurs dans {C, N, D, S, vide}, pour chacune des 4 colonnes |
 
-Un contrôle critique en échec arrête le DAG **avant** le chargement : la base garde son état
+Un contrôle critique en échec arrête le DAG avant le chargement : la base garde son état
 précédent, cohérent. Le rapport est conservé dans tous les cas, et `run_audit` enregistre le
 statut qualité et les contrôles en échec.
 
 ## 6. Chargement idempotent
 
-Le chargement **remplace atomiquement la fenêtre**. Dans une seule transaction SQLite, il
+Le chargement remplace atomiquement la fenêtre. Dans une seule transaction SQLite, il
 met à jour les dimensions `dim_station` et `dim_parametre` (upsert, jamais de suppression : elles
 sont partagées entre fenêtres), supprime les prélèvements du département et de la fenêtre, avec
 leurs mesures, réseaux et rejets, puis insère le lot (upsert sur la clé primaire). Conséquences :
@@ -139,16 +139,16 @@ Le modèle de données est décrit dans [03_modele_donnees.md](03_modele_donnees
 (ordre alphabétique) ; chacun reconstruit une table `agg_*`. Ajouter un agrégat revient à ajouter
 un fichier SQL, sans toucher au DAG.
 
-`publier_synthese` écrit l'**export de synthèse** dans `data/exports/<lot>/` :
+`publier_synthese` écrit l'export de synthèse dans `data/exports/<lot>/` :
 
 * `synthese.json` : les 7 indicateurs obligatoires (I1 à I7) et les 2 questions choisies (A, B),
   calculés sur la fenêtre du périmètre. Chaque indicateur porte sa question, sa définition, son
-  **dénominateur** et ses **limites** ;
+  dénominateur et ses limites ;
 * `synthese_communes.csv` (séparateur `;`, ouvrable dans un tableur) : une ligne par commune,
   triée par nombre de contrôles (prélèvements), avec analyses et non-conformités.
 
-`valider_resultats` est la **requête de validation finale**. Elle relit la base et l'export, affiche
-un tableau dans le log, écrit `validation.json` et **échoue** si l'un des contrôles échoue :
+`valider_resultats` est la requête de validation finale. Elle relit la base et l'export, affiche
+un tableau dans le log, écrit `validation.json` et échoue si l'un des contrôles échoue :
 
 | Contrôle | Règle |
 |---|---|
@@ -161,7 +161,7 @@ un tableau dans le log, écrit `validation.json` et **échoue** si l'un des cont
 Résultat sur le périmètre 35 : 12 contrôles OK, 69 182 analyses, 1 023 prélèvements, 312 communes,
 commune la plus contrôlée : Rennes (36 prélèvements).
 
-`auditer_execution` tourne **même si une tâche amont échoue** (`trigger_rule = all_done`). Elle lit
+`auditer_execution` tourne même si une tâche amont échoue (`trigger_rule = all_done`). Elle lit
 l'état de chaque tâche (`ti.get_task_states`) et les fichiers du lot, écrit une ligne `run_audit`,
 puis échoue si l'exécution a échoué : le DAG reste rouge et le motif est dans le log.
 
@@ -180,17 +180,17 @@ Revenir à la configuration normale : `docker compose up -d --force-recreate`.
 ### API Hub'Eau en panne : mode rejeu
 
 Hub'Eau connaît des coupures réelles (observées le 2026-12-03). Le DAG a un paramètre
-**`rejouer_dernier_lot_brut`** (case à cocher dans le formulaire *Trigger* de l'interface) :
+`rejouer_dernier_lot_brut` (case à cocher dans le formulaire *Trigger* de l'interface) :
 
-* `verifier_source` et `extraire_brut` **n'appellent pas l'API** ; le dernier lot brut téléchargé
+* `verifier_source` et `extraire_brut` n'appellent pas l'API ; le dernier lot brut téléchargé
   depuis l'API est copié dans le dossier de l'exécution, avec `source: "rejeu"` et `rejeu_de` dans
   son manifeste ;
-* nettoyage, contrôles qualité, chargement, agrégats et audit s'exécutent **normalement** ;
+* nettoyage, contrôles qualité, chargement, agrégats et audit s'exécutent normalement ;
 * `run_audit.source_donnees` vaut `rejeu:<run_id d'origine>` (sinon `api`) : on ne confond jamais
   des données rejouées avec une extraction fraîche ;
 * sans lot brut disponible, l'exécution échoue immédiatement avec un message explicite.
 
-Le paramètre est **désactivé par défaut** : le scénario « source indisponible » échoue toujours,
+Le paramètre est désactivé par défaut : le scénario « source indisponible » échoue toujours,
 comme l'exige l'énoncé. Testé le 2026-12-03 avec `HUBEAU_BASE_URL=https://url-invalide.example` :
 7 tâches vertes, 69 182 analyses.
 

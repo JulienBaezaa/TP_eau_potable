@@ -1,6 +1,6 @@
 # Great Expectations : mise en place
 
-**GX Core 1.x** · `validation_gx.py` · appelé par `qualite.controler_lot`
+GX Core 1.x · `validation_gx.py` · appelé par `qualite.controler_lot`
 
 ## Où
 
@@ -8,27 +8,27 @@
 bronze ──nettoyer──▶ silver ──[controler_qualite : Python + GX]──▶ gold (SQLite)
 ```
 
-- **Quality gate** : décide si le lot est chargé
-- **Fail fast** : bloque **avant** SQLite, la base reste cohérente
-- **Silver** : Parquet typés → règles métier
-- **Pas de nouvelle tâche** : DAG, chargement et `run_audit` inchangés
+- Quality gate : décide si le lot est chargé
+- Fail fast : bloque avant SQLite, la base reste cohérente
+- Silver : Parquet typés → règles métier
+- Pas de nouvelle tâche : DAG, chargement et `run_audit` inchangés
 
 ## Vocabulaire GX
 
 | Mot-clé | Dans le projet |
 |---|---|
-| **Data Context** éphémère | `get_context(mode="ephemeral")`, en mémoire |
-| **`pandas_default.read_dataframe`** | Parquet relu → **Batch** |
-| **Expectation** | 1 règle déclarative = 1 contrôle |
-| **Expectation Suite** | 1 par fichier : `mesures`, `prelevements`, `stations`, `parametres` |
-| **`batch.validate(suite)`** | Exécute les règles → résultats |
-| **`mostly`** | Tolérance : seuil en % → `1 − seuil/100` |
-| **`meta`** | Nom du contrôle et niveau (critique / avertissement) |
-| **`result_format="SUMMARY"`** | Compteurs, %, exemples de valeurs fausses |
+| Data Context éphémère | `get_context(mode="ephemeral")`, en mémoire |
+| `pandas_default.read_dataframe` | Parquet relu → Batch |
+| Expectation | 1 règle déclarative = 1 contrôle |
+| Expectation Suite | 1 par fichier : `mesures`, `prelevements`, `stations`, `parametres` |
+| `batch.validate(suite)` | Exécute les règles → résultats |
+| `mostly` | Tolérance : seuil en % → `1 − seuil/100` |
+| `meta` | Nom du contrôle et niveau (critique / avertissement) |
+| `result_format="SUMMARY"` | Compteurs, %, exemples de valeurs fausses |
 
 ## Répartition
 
-**GX = par colonne · Python = entre plusieurs sources**
+GX = par colonne · Python = entre plusieurs sources
 
 | GX | Python |
 |---|---|
@@ -40,16 +40,16 @@ bronze ──nettoyer──▶ silver ──[controler_qualite : Python + GX]─
 | `unicite_code_station`, `unicite_code_parametre` | `attributs_station_stables`, `attributs_parametre_stables` |
 | `format_mois` (regex) | |
 | `taux_resultat_non_interprete_pct` (`mostly=0.995`) | |
-| `taux_non_mesure_pct` → **avertissement** (`mostly=0.99`) | |
+| `taux_non_mesure_pct` → avertissement (`mostly=0.99`) | |
 
 ## Déroulé
 
-1. **Import tardif** de GX dans la tâche (le scheduler analyse le DAG souvent)
-2. **Télémétrie off** : `GX_ANALYTICS_ENABLED=false`
-3. **Suites** construites depuis `SeuilsQualite` (variables `EAU_*`)
+1. Import tardif de GX dans la tâche (le scheduler analyse le DAG souvent)
+2. Télémétrie off : `GX_ANALYTICS_ENABLED=false`
+3. Suites construites depuis `SeuilsQualite` (variables `EAU_*`)
 4. Pour chaque Parquet : `read_dataframe` → `validate` → résultats
-5. **Fusion** Python + GX → `rapport_qualite.json` (champ `outil`)
-6. **Critique KO** → `ControleQualiteEchoue` → pas de chargement · **avertissement** → consigné seulement
+5. Fusion Python + GX → `rapport_qualite.json` (champ `outil`)
+6. Critique KO → `ControleQualiteEchoue` → pas de chargement · avertissement → consigné seulement
 
 ## Installation
 
@@ -66,8 +66,8 @@ bronze ──nettoyer──▶ silver ──[controler_qualite : Python + GX]─
 
 ## Choix
 
-- **API minimale** : pas de Data Source / Asset / Checkpoint → **pas de Data Docs** (HTML)
-- **1 Expectation = 1 contrôle** : pas de fusion, rapport précis
-- **Suites dans le code** : versionnées avec le DAG
-- **Unicité** : GX compte toutes les occurrences (1 doublon = 2)
-- **Pistes** : Checkpoint + Data Docs (rapport HTML), GX sur SQLite, Expectations de **distribution**
+- API minimale : pas de Data Source / Asset / Checkpoint → pas de Data Docs (HTML)
+- 1 Expectation = 1 contrôle : pas de fusion, rapport précis
+- Suites dans le code : versionnées avec le DAG
+- Unicité : GX compte toutes les occurrences (1 doublon = 2)
+- Pistes : Checkpoint + Data Docs (rapport HTML), GX sur SQLite, Expectations de distribution

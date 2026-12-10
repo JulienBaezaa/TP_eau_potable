@@ -1,6 +1,6 @@
 # Partie 3 : modèle de données
 
-> Le modèle a été défini **avant** le chargement, à partir des grains observés à l'exploration
+> Le modèle a été défini avant le chargement, à partir des grains observés à l'exploration
 > ([01_source_donnees.md](01_source_donnees.md) Q1 et Q2). Une seule source de vérité pour le
 > DDL : `dags/eau_potable/sql/schema.sql` (tables détaillées et audit) et
 > `dags/eau_potable/sql/agregats/*.sql` (tables agrégées).
@@ -10,7 +10,7 @@
 | Zone | Emplacement | Format | Contenu | Rôle |
 |---|---|---|---|---|
 | Brute (bronze) | `data/raw/<dépt>_<début>_<fin>/<run_id>/` | JSON | `page_NNNN.json` (réponse API telle quelle) + `manifest.json` (requête, `count`, pages, horodatage) | Rejouer le nettoyage sans réinterroger l'API ; preuve de ce qui a été reçu |
-| Nettoyée (silver) | `data/clean/<dépt>_<début>_<fin>/<run_id>/` | **Parquet** typé (zstd) | `mesures.parquet`, `prelevements.parquet`, `stations.parquet`, `parametres.parquet`, `prelevement_reseau.parquet`, `rejets.parquet`, `resume.json`, `rapport_qualite.json`, `chargement.json` | Données typées et dédoublonnées, rejets motivés, diagnostic sans base Airflow |
+| Nettoyée (silver) | `data/clean/<dépt>_<début>_<fin>/<run_id>/` | Parquet typé (zstd) | `mesures.parquet`, `prelevements.parquet`, `stations.parquet`, `parametres.parquet`, `prelevement_reseau.parquet`, `rejets.parquet`, `resume.json`, `rapport_qualite.json`, `chargement.json` | Données typées et dédoublonnées, rejets motivés, diagnostic sans base Airflow |
 | Analyse (gold) | `data/eau_potable.db` | SQLite | tables ci-dessous | Base interrogeable par les agents |
 
 Chaque exécution a son propre dossier : on peut comparer deux exécutions fichier par fichier.
@@ -64,13 +64,13 @@ erDiagram
 ```
 
 Hors schéma : `agg_qualite_commune`, `agg_parametres` (calculées depuis l'étoile), `rejets` et
-`run_audit` (traçabilité), et deux **vues de consultation** `v_mesures` et `v_prelevements` qui
+`run_audit` (traçabilité), et deux vues de consultation `v_mesures` et `v_prelevements` qui
 refont les jointures (elles ne stockent rien).
 
 ### Pourquoi une étoile ?
 
 La table de faits `fact_mesure` ne garde que ce qui varie à chaque mesure (résultat, statut, unité,
-lieu d'analyse). Ce qui décrit **où** et **quoi** est rangé une seule fois dans une dimension :
+lieu d'analyse). Ce qui décrit où et quoi est rangé une seule fois dans une dimension :
 
 | Dimension | Membres (35, S1 2026) | Avant | Gain |
 |---|---|---|---|
@@ -79,7 +79,7 @@ lieu d'analyse). Ce qui décrit **où** et **quoi** est rangé une seule fois da
 
 ### Pourquoi une seconde table de faits `fact_prelevement` ?
 
-La conformité ARS (4 indicateurs C/N/D/S et la conclusion) est publiée au grain **prélèvement**,
+La conformité ARS (4 indicateurs C/N/D/S et la conclusion) est publiée au grain prélèvement,
 pas au grain mesure. Une étoile stricte à trois tables obligeait à la ranger :
 
 * dans `fact_mesure` : chaque non-conformité serait comptée autant de fois que le prélèvement a
@@ -91,26 +91,26 @@ pas au grain mesure. Une étoile stricte à trois tables obligeait à la ranger 
 
 ### Qu'est-ce qu'une station ?
 
-L'API ne publie **aucun code de point de surveillance**. La station est reconstituée à partir de
+L'API ne publie aucun code de point de surveillance. La station est reconstituée à partir de
 l'ouvrage prélevé et de la commune :
 
 | `type_station` | Cas | Code | Membres |
 |---|---|---|---|
-| `reseau` | prélèvement sur le réseau : rattaché à **exactement une** UDI (914 prélèvements sur 914) | `R:<code UDI>:<code commune>` | 316 |
+| `reseau` | prélèvement sur le réseau : rattaché à exactement une UDI (914 prélèvements sur 914) | `R:<code UDI>:<code commune>` | 316 |
 | `installation` | prélèvement en station de traitement ou captage (`code_installation_amont`) | `I:<code installation>:<code commune>` | 44 |
 
 La commune fait partie de la clé : une UDI dessert plusieurs communes (61 UDI sur 91) et une même
 installation a été prélevée dans plusieurs communes (3 cas). Un prélèvement réseau sans UDI, ou avec
 plusieurs, est rejeté (`station_indeterminee`).
 
-**Limite** : deux points distincts d'une même UDI dans une même commune sont confondus.
+Limite : deux points distincts d'une même UDI dans une même commune sont confondus.
 
 ### Mise à jour des dimensions
 
-Les dimensions sont **partagées entre fenêtres** : le chargement les met à jour (upsert) mais ne
+Les dimensions sont partagées entre fenêtres : le chargement les met à jour (upsert) mais ne
 les purge jamais, alors que les faits de la fenêtre sont remplacés. Chaque membre prend sa
-**dernière version connue** (date de prélèvement la plus récente) : SCD de type 1. Un attribut
-qui change dans la fenêtre (UGE, exploitant, libellé de paramètre) déclenche un **avertissement**
+dernière version connue (date de prélèvement la plus récente) : SCD de type 1. Un attribut
+qui change dans la fenêtre (UGE, exploitant, libellé de paramètre) déclenche un avertissement
 (`attributs_station_stables`, `attributs_parametre_stables`). Le nom de l'UDI est exclu de ce
 contrôle : l'ARS renomme des UDI (21 stations sur le périmètre), sans que ce soit une anomalie.
 
@@ -131,14 +131,14 @@ la table de faits multiplierait les mesures ; la stocker en JSON la rendrait ine
 | `rejets` | 1 ligne brute écartée | — (journal) | 0 | `charger_sqlite` |
 | `agg_qualite_commune` | 1 commune × 1 période | (`code_departement`, `code_commune`, `type_periode`, `periode`) | 1 081 | `construire_agregats` |
 | `agg_parametres` | 1 paramètre × 1 période | (`code_departement`, `code_parametre`, `type_periode`, `periode`) | 2 745 | `construire_agregats` |
-| `run_audit` | 1 exécution du DAG (réussie **ou** en échec) | `run_id` | 1 par exécution | `auditer_execution` |
+| `run_audit` | 1 exécution du DAG (réussie ou en échec) | `run_id` | 1 par exécution | `auditer_execution` |
 
-**Période** : `type_periode = 'mois'` avec `periode = 'AAAA-MM'`, ou `type_periode = 'total'`
+Période : `type_periode = 'mois'` avec `periode = 'AAAA-MM'`, ou `type_periode = 'total'`
 avec `periode = 'total'` pour toute la fenêtre. La ligne `total` est indispensable : un nombre
-de **paramètres ou communes distincts** ne s'additionne pas d'un mois à l'autre.
+de paramètres ou communes distincts ne s'additionne pas d'un mois à l'autre.
 
 Vérification du passage à l'étoile : sur le lot réel, `agg_qualite_commune` et `agg_parametres`
-sont **identiques** ligne à ligne à celles de l'ancien modèle, et `v_mesures` restitue exactement
+sont identiques ligne à ligne à celles de l'ancien modèle, et `v_mesures` restitue exactement
 l'ancien détail dénormalisé.
 
 ## 4. Champs principaux
@@ -153,8 +153,8 @@ l'ancien détail dénormalisé.
 | `code_prelevement` | TEXT | → `fact_prelevement` (conformité, date-heure) |
 | `date_jour` | TEXT | Jour du prélèvement (ISO 8601) |
 | `code_lieu_analyse` | TEXT | `T` terrain, `L` laboratoire |
-| `resultat_alphanumerique` | TEXT | Résultat tel que publié (« <0,020 », « 8,1 », « Aspect normal ») : **source de vérité** |
-| `resultat_numerique` | REAL | Valeur source, **0 si « <seuil » ou qualitatif** : ne pas agréger |
+| `resultat_alphanumerique` | TEXT | Résultat tel que publié (« <0,020 », « 8,1 », « Aspect normal ») : source de vérité |
+| `resultat_numerique` | REAL | Valeur source, 0 si « <seuil » ou qualitatif : ne pas agréger |
 | `statut_resultat` | TEXT | `quantifie`, `inferieur_seuil`, `superieur_seuil`, `qualitatif`, `non_mesure`, `inconnu` |
 | `valeur_numerique` | REAL | Valeur exploitable, NULL si sans objet (« <seuil », qualitatif, N.M.) |
 | `seuil` | REAL | Seuil de quantification (« <0,020 » → 0.02) ou de comptage (« >300 » → 300) |
@@ -178,7 +178,7 @@ l'ancien détail dénormalisé.
 | `code_parametre`, `code_parametre_se`, `code_parametre_cas` | Codes Sandre, SISE-Eaux et CAS |
 | `libelle_parametre` | Libellé (405 paramètres sur le périmètre) |
 | `code_type_parametre` | `N` quantitatif, `O` qualitatif |
-| `limite_qualite_parametre`, `reference_qualite_parametre` | Seuils publiés, **informatifs** (pas de seuil inventé) |
+| `limite_qualite_parametre`, `reference_qualite_parametre` | Seuils publiés, informatifs (pas de seuil inventé) |
 
 ### `fact_prelevement`
 
@@ -195,7 +195,7 @@ Volumes : `nb_prelevements`, `nb_analyses`, `nb_parametres_distincts`, `nb_resul
 `nb_resultats_inferieurs_seuil`, `nb_resultats_non_mesures`.
 Pour chacun des 4 indicateurs de conformité : `nb_evalues_*` (C + D + N), `nb_nc_*` (N) et
 `taux_conformite_*_pct` = (évalués − N) / évalués. `nb_prelevements_nc_limites` compte les
-prélèvements non conformes en bactériologie **ou** en physico-chimie.
+prélèvements non conformes en bactériologie ou en physico-chimie.
 
 ### `agg_parametres`
 
