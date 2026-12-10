@@ -6,3 +6,5 @@ ruff>=0.6
 pandas>=2.3
 matplotlib>=3.9
 jupyter>=1.1
+# Consultation locale des données nettoyées (visualisation/app.py)
+streamlit>=1.41
