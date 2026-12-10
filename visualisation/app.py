@@ -42,9 +42,9 @@ def main() -> None:
     volume = lire(
         """
         SELECT
-            (SELECT COUNT(*) FROM fact_analyses_eau) AS analyses,
-            (SELECT COUNT(*) FROM prelevements) AS prelevements,
-            (SELECT COUNT(DISTINCT code_commune) FROM prelevements) AS communes,
+            (SELECT COUNT(*) FROM v_mesures) AS analyses,
+            (SELECT COUNT(*) FROM v_prelevements) AS prelevements,
+            (SELECT COUNT(DISTINCT code_commune) FROM v_prelevements) AS communes,
             (SELECT COUNT(*) FROM rejets) AS rejets
         """
     ).iloc[0]
@@ -73,7 +73,7 @@ def afficher_vue() -> None:
     statuts = lire(
         """
         SELECT statut_resultat, COUNT(*) AS nb
-        FROM fact_analyses_eau
+        FROM v_mesures
         GROUP BY statut_resultat
         """
     )
@@ -81,7 +81,7 @@ def afficher_vue() -> None:
     mois = lire(
         """
         SELECT mois, COUNT(*) AS prelevements
-        FROM prelevements
+        FROM v_prelevements
         GROUP BY mois
         ORDER BY mois
         """
@@ -155,7 +155,7 @@ def afficher_communes() -> None:
                conformite_limites_bact_prelevement AS bacterio,
                conformite_limites_pc_prelevement AS physico_chimie,
                nom_distributeur
-        FROM prelevements
+        FROM v_prelevements
         WHERE conformite_limites_bact_prelevement = 'N'
            OR conformite_limites_pc_prelevement = 'N'
         ORDER BY date_prelevement
@@ -202,12 +202,12 @@ def afficher_parametres() -> None:
 def afficher_detail() -> None:
     st.subheader("Lignes nettoyées")
     communes = lire(
-        "SELECT DISTINCT nom_commune FROM prelevements ORDER BY nom_commune"
+        "SELECT DISTINCT nom_commune FROM v_prelevements ORDER BY nom_commune"
     )["nom_commune"]
     parametres = lire(
         """
         SELECT DISTINCT libelle_parametre
-        FROM fact_analyses_eau
+        FROM v_mesures
         ORDER BY libelle_parametre
         """
     )["libelle_parametre"]
@@ -236,8 +236,8 @@ def afficher_detail() -> None:
         SELECT p.nom_commune, p.date_prelevement, a.libelle_parametre,
                a.resultat_alphanumerique, a.statut_resultat,
                a.valeur_numerique, a.seuil, a.libelle_unite
-        FROM fact_analyses_eau a
-        JOIN prelevements p USING (code_prelevement)
+        FROM v_mesures a
+        JOIN v_prelevements p USING (code_prelevement)
         {where}
         ORDER BY p.date_prelevement, a.libelle_parametre
         LIMIT 500
