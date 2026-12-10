@@ -48,10 +48,10 @@ CREATE TABLE IF NOT EXISTS fact_prelevement (
     date_prelevement                        TEXT NOT NULL,  -- heure locale, ISO 8601
     date_jour                               TEXT NOT NULL,
     mois                                    TEXT NOT NULL,  -- AAAA-MM
-    conformite_limites_bact_prelevement     TEXT CHECK (conformite_limites_bact_prelevement IN ('C','N','D','S')),
-    conformite_limites_pc_prelevement       TEXT CHECK (conformite_limites_pc_prelevement IN ('C','N','D','S')),
-    conformite_references_bact_prelevement  TEXT CHECK (conformite_references_bact_prelevement IN ('C','N','D','S')),
-    conformite_references_pc_prelevement    TEXT CHECK (conformite_references_pc_prelevement IN ('C','N','D','S')),
+    conformite_limites_bact_prelevement     TEXT CHECK (conformite_limites_bact_prelevement IN ('C','N','D','S','NR')),
+    conformite_limites_pc_prelevement       TEXT CHECK (conformite_limites_pc_prelevement IN ('C','N','D','S','NR')),
+    conformite_references_bact_prelevement  TEXT CHECK (conformite_references_bact_prelevement IN ('C','N','D','S','NR')),
+    conformite_references_pc_prelevement    TEXT CHECK (conformite_references_pc_prelevement IN ('C','N','D','S','NR')),
     conclusion_conformite_prelevement       TEXT,
     run_id                                  TEXT NOT NULL
 );

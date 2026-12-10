@@ -28,9 +28,12 @@ COLONNES_CONFORMITE = {  # nom court du contrôle → colonne de prelevements
 # Valeurs possibles des colonnes de l'API (spécification + exploration, docs/01_source_donnees.md).
 VALEURS_TYPE_PARAMETRE = ["N", "O"]  # quantitatif, qualitatif
 VALEURS_LIEU_ANALYSE = ["T", "L"]  # terrain, laboratoire
-# Conforme, Non conforme, conforme par Dérogation, Sans objet ; vide autorisé (ignoré par GX).
-VALEURS_CONFORMITE = ["C", "N", "D", "S"]
+# Conforme, Non conforme, conforme par Dérogation, Sans objet, Non renseigné (vide source).
+VALEURS_CONFORMITE = ["C", "N", "D", "S", "NR"]
 FORMAT_MOIS = r"^\d{4}-(?:0[1-9]|1[0-2])$"  # AAAA-MM
+FORMAT_CODE_COMMUNE = r"^(?:\d{5}|2[AB]\d{3})$"  # INSEE, Corse incluse
+FORMAT_CODE_NUMERIQUE = r"^\d+$"  # codes SISE et Sandre
+FORMAT_CAS = r"^\d{2,7}-\d{2}-\d$"  # n° CAS
 
 
 def _meta(controle: str, niveau: str = CRITIQUE) -> dict:
@@ -52,6 +55,8 @@ def _regles_mesures(seuils: SeuilsQualite) -> list:
                                          meta=_meta("unicite_cle_analyse")),
         *(gxe.ExpectColumnValuesToNotBeNull(column=colonne, meta=_meta(f"non_vide_{colonne}"))
           for colonne in COLONNES_OBLIGATOIRES_MESURE),
+        gxe.ExpectColumnValuesToMatchRegex(column="code_parametre", regex=FORMAT_CODE_NUMERIQUE,
+                                           meta=_meta("format_code_parametre")),
         gxe.ExpectColumnValuesToBeInSet(column="code_lieu_analyse",
                                         value_set=VALEURS_LIEU_ANALYSE,
                                         meta=_meta("domaine_lieu_analyse")),
@@ -78,6 +83,9 @@ def _regles_prelevements() -> list:
                                           meta=_meta("non_vide_date_prelevement")),
         gxe.ExpectColumnValuesToNotBeNull(column="code_station",
                                           meta=_meta("prelevement_non_vide_code_station")),
+        gxe.ExpectColumnValuesToMatchRegex(column="code_prelevement",
+                                           regex=FORMAT_CODE_NUMERIQUE,
+                                           meta=_meta("format_code_prelevement")),
         gxe.ExpectColumnValuesToMatchRegex(column="mois", regex=FORMAT_MOIS,
                                            meta=_meta("format_mois")),
         *(gxe.ExpectColumnValuesToBeInSet(column=colonne, value_set=VALEURS_CONFORMITE,
@@ -94,6 +102,8 @@ def _regles_stations() -> list:
                                          meta=_meta("unicite_code_station")),
         gxe.ExpectColumnValuesToNotBeNull(column="code_commune",
                                           meta=_meta("station_non_vide_code_commune")),
+        gxe.ExpectColumnValuesToMatchRegex(column="code_commune", regex=FORMAT_CODE_COMMUNE,
+                                           meta=_meta("format_code_commune")),
         gxe.ExpectColumnValuesToBeInSet(column="type_station", value_set=list(TYPES_STATION),
                                         meta=_meta("domaine_type_station")),
     ]
@@ -108,6 +118,8 @@ def _regles_parametres() -> list:
         gxe.ExpectColumnValuesToBeInSet(column="code_type_parametre",
                                         value_set=VALEURS_TYPE_PARAMETRE,
                                         meta=_meta("domaine_type_parametre")),
+        gxe.ExpectColumnValuesToMatchRegex(column="code_parametre_cas", regex=FORMAT_CAS,
+                                           meta=_meta("format_code_cas", AVERTISSEMENT)),
     ]
 
 

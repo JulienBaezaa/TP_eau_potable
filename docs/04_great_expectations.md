@@ -38,7 +38,8 @@ GX = par colonne · Python = entre plusieurs sources
 | `non_vide_<colonne>` (not null) | `taux_rejet_pct` |
 | `domaine_*` (in set) | `attributs_prelevement_constants` |
 | `unicite_code_station`, `unicite_code_parametre` | `attributs_station_stables`, `attributs_parametre_stables` |
-| `format_mois` (regex) | |
+| `format_mois`, `format_code_*` (regex) | `valeurs_hors_bornes`, `taux_valeurs_atypiques_pct` |
+| | `coherence_geographique`, `commune_code_nom_unique` |
 | `unicite_prelevement_reseau` (clé composée) | |
 | `plage_debit_pct` (0 à 100) → avertissement | |
 | `taux_resultat_non_interprete_pct` (`mostly=0.995`) | |

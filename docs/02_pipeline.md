@@ -85,6 +85,10 @@ dossier, ce qui garde l'historique et permet de rejouer une étape sur un lot do
 | Conclusion ARS : mots coupés recollés (« sui te » → « suite »), espace avant `.`/`,` retiré, espace ajouté après un point collé (« mesurés.Cependant ») | Le texte source a été mis en forme à largeur fixe puis aplati : 60 des 97 conclusions distinctes ont des espaces au milieu des mots. Deux jetons ne sont soudés que si le mot obtenu existe ailleurs dans le lot et si l'un des deux n'apparaît jamais seul comme mot : « de la » n'est jamais soudé (`nettoyage.reparer_mots_coupes`) |
 | `debit` « 70 % » → `debit_pct` = 70.0 | Valeur numérique exploitable ; un texte non converti est listé dans `resume.json` (`debits_illisibles`) |
 | Limites et références : séparateur décimal unifié (« <=0.1 µg/L » → « <=0,1 µg/L ») | La source mélange les deux formes pour un même seuil. Le texte reste informatif ([01_source_donnees.md §7](01_source_donnees.md)) |
+| Valeurs manquantes, 3 cas : champ obligatoire vide → rejet ; absence structurelle (pas de limite réglementaire, pas d'installation amont, pas de n° CAS, `reference_analyse` des mesures terrain) → `null` conservé ; catégorie descriptive vide (commune, UGE, exploitant, MOA, libellés, unité) → « Non renseigné », code de conformité vide → `NR` | Un `null` structurel a un sens et les contraintes du schéma en dépendent (`code_reseau` nul ⇔ station d'installation) ; une catégorie vide doit rester visible dans les regroupements au lieu de disparaître. `NR` est exclu des taux de conformité comme `S`. Comptes dans `resume.json` : `categories_non_renseignees`, et `valeurs_manquantes_pct` par colonne |
+| Valeur physiquement impossible → rejet `valeur_hors_bornes` : pH hors [0, 14], température hors [−1, 40] °C, valeur négative hors °C et « SANS OBJET » | Erreur de saisie ou d'unité certaine. Le contrôle `valeurs_hors_bornes` bloque le lot : 0 cas sur le 35 |
+| Valeurs atypiques signalées, jamais supprimées : score robuste \|0,6745 × (x − médiane) / MAD\| > 10, par paramètre (≥ 20 valeurs quantifiées) | Sur le 35, les 15 cas (turbidité 33 NFU, aluminium 593 µg/L, nickel 23,6 µg/L…) sont de vrais incidents, confirmés par une non-conformité ARS : les retirer effacerait ce que le projet doit montrer. Un taux > 0,1 % (`EAU_TAUX_ATYPIQUE_ALERTE_PCT`) trahirait plutôt une erreur d'unité : avertissement |
+| Cohérence géographique : commune hors du département ; code commune porté par plusieurs noms | 3 stations sont en Côtes-d'Armor (22208) ou en Mayenne (53125) : usines de Rophemel et Pont Juhel, gérées par le 35 (code d'ouvrage `035…`), donc expliquées. Une commune hors département sans ouvrage du département serait une incohérence (avertissement `coherence_geographique`) |
 | Lignes inexploitables → `rejets.parquet` avec un motif et la ligne brute en JSON | Champ obligatoire vide, date invalide ou hors fenêtre, autre département |
 | Doublon de `cle_analyse` : 1re occurrence gardée, les suivantes → `rejets.parquet` (`doublon_exact` ou `doublon_conflictuel`) | Une copie exacte (pagination qui relit une ligne) ne fait rien perdre ; deux valeurs différentes pour la même clé ne permettent pas de choisir : le contrôle `doublons_conflictuels` bloque le lot |
 | Écriture en Parquet (zstd) avec un schéma explicite (`nettoyage.SCHEMAS`) | Les types survivent au fichier : réels en `float64`, `date_prelevement` en `timestamp`, `date_jour` en `date`, textes nuls = `null` et non chaîne vide. 5 fois plus léger que le CSV (2,2 Mo contre 11 Mo) |
@@ -116,7 +120,12 @@ Great Expectations est détaillée dans [04_great_expectations.md](04_great_expe
 | `taux_non_mesure_pct` | GX | avertissement | ≤ 1 % de « N.M. » (`mostly = 0.99`) |
 | `unicite_code_prelevement` / `format_mois` | GX | critique | grain et format de `prelevements.parquet` |
 | `unicite_code_station` / `unicite_code_parametre` | GX | critique | une ligne par membre de dimension |
-| `domaine_conformite_<type>` | GX | critique | valeurs dans {C, N, D, S, vide}, pour chacune des 4 colonnes |
+| `domaine_conformite_<type>` | GX | critique | valeurs dans {C, N, D, S, NR}, pour chacune des 4 colonnes |
+| `valeurs_hors_bornes` | Python | critique | 0 valeur physiquement impossible |
+| `taux_valeurs_atypiques_pct` | Python | avertissement | ≤ 0,1 % de valeurs atypiques (gardées) |
+| `coherence_geographique` / `commune_code_nom_unique` | Python | avertissement | 0 commune hors département inexpliquée / 1 nom par code commune |
+| `format_code_commune` / `format_code_prelevement` / `format_code_parametre` | GX | critique | code INSEE (5 caractères, Corse incluse) / codes numériques |
+| `format_code_cas` | GX | avertissement | n° CAS `NNNNNNN-NN-N` |
 
 Un contrôle critique en échec arrête le DAG avant le chargement : la base garde son état
 précédent, cohérent. Le rapport est conservé dans tous les cas, et `run_audit` enregistre le

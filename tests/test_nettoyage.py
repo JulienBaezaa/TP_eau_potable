@@ -1,11 +1,16 @@
 import pytest
 
 from eau_potable.nettoyage import (
+    NON_RENSEIGNE,
+    completer_categories,
+    controler_geographie,
     decimale_virgule,
+    hors_bornes,
     interpreter_resultat,
     nettoyer_lignes,
     pourcentage,
     reparer_mots_coupes,
+    valeurs_atypiques,
 )
 
 
@@ -165,3 +170,66 @@ def test_dimension_garde_la_derniere_version_et_signale_le_changement(lignes, pe
     assert station["nom_reseau"] == lignes[1]["reseaux"][0]["nom"]
     # changement d'exploitant signalé ; un renommage d'UDI seul ne l'est pas
     assert r["resume"]["nb_stations_attributs_variables"] == 1
+
+
+def test_categorie_vide_devient_categorie_explicite(lignes, perimetre):
+    lignes[0]["nom_distributeur"] = "  "
+    for l in lignes:
+        l["conformite_references_pc_prelevement"] = None
+    r = nettoyer_lignes(lignes, perimetre)
+    assert {p["conformite_references_pc_prelevement"] for p in r["prelevements"]} == {"NR"}
+    assert r["resume"]["categories_non_renseignees"] == {
+        "nom_distributeur": 1, "conformite_references_pc_prelevement": len(lignes)}
+
+
+def test_absence_structurelle_reste_nulle():
+    ligne = {"code_installation_amont": None, "limite_qualite_parametre": None,
+             "nom_uge": "UGE", "conformite_limites_bact_prelevement": "C"}
+    vides = completer_categories(ligne)
+    assert ligne["code_installation_amont"] is None and ligne["limite_qualite_parametre"] is None
+    assert ligne["nom_commune"] == NON_RENSEIGNE and "nom_uge" not in vides
+
+
+@pytest.mark.parametrize("se, unite, valeur, attendu", [
+    ("PH", "unité pH", 7.8, False), ("PH", "unité pH", 15.0, True),
+    ("TEAU", "°C", -0.5, False), ("TEAU", "°C", 55.0, True),
+    ("NO3", "mg/L", -1.0, True), ("NO3", "mg/L", 0.0, False),
+    ("ILANG", "SANS OBJET", -0.3, False), ("NO3", "mg/L", None, False),
+])
+def test_hors_bornes(se, unite, valeur, attendu):
+    assert hors_bornes(se, unite, valeur) is attendu
+
+
+def test_valeur_impossible_rejetee_avec_motif(lignes, perimetre):
+    lignes[0]["resultat_alphanumerique"] = "-7,3"  # TAC négatif
+    r = nettoyer_lignes(lignes, perimetre)
+    assert r["resume"]["rejets_par_motif"] == {"valeur_hors_bornes": 1}
+    assert r["resume"]["statuts_resultat"]["quantifie"] == 2
+
+
+def test_valeur_atypique_signalee_mais_gardee():
+    mesures = [{"cle_analyse": f"k{i}", "code_parametre": "P", "code_prelevement": f"p{i}",
+                "statut_resultat": "quantifie", "valeur_numerique": 1.0 + (i % 5) / 10}
+               for i in range(30)]
+    mesures[0]["valeur_numerique"] = 50.0
+    atypiques = valeurs_atypiques(mesures)
+    assert [a["cle_analyse"] for a in atypiques] == ["k0"]
+    assert valeurs_atypiques(mesures[:10]) == []  # trop peu de valeurs pour juger
+
+
+def test_geographie_commune_limitrophe_expliquee_ou_incoherente():
+    base = {"code_departement": "35", "code_reseau": None, "nom_commune": "PLOUASNE"}
+    stations = [
+        {**base, "code_station": "I:035000085:22208", "code_commune": "22208",
+         "code_installation": "035000085"},  # usine gérée par le 35 : normal
+        {**base, "code_station": "I:022000001:22208", "code_commune": "22208",
+         "code_installation": "022000001"},  # rien ne rattache la ligne au 35
+        {**base, "code_station": "R:035000001:35238", "code_commune": "35238",
+         "code_installation": None, "code_reseau": "035000001", "nom_commune": "RENNES"},
+        {**base, "code_station": "R:035000002:35238", "code_commune": "35238",
+         "code_installation": None, "code_reseau": "035000002", "nom_commune": "RENES"},
+    ]
+    g = controler_geographie(stations)
+    assert g["stations_commune_limitrophe"] == ["I:035000085:22208"]
+    assert g["stations_geo_incoherentes"] == ["I:022000001:22208"]
+    assert g["communes_noms_multiples"] == ["35238"]

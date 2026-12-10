@@ -69,6 +69,22 @@ def test_valeur_de_conformite_inconnue_bloque_le_lot(tmp_path, lignes, perimetre
         controler_lot(preparer_lot(tmp_path, lignes, perimetre, source))
 
 
+def test_valeur_physiquement_impossible_bloque_le_lot(tmp_path, lignes, perimetre, source):
+    lignes[0]["resultat_alphanumerique"] = "-7,3"
+    with pytest.raises(ControleQualiteEchoue, match="valeurs_hors_bornes=1"):
+        controler_lot(preparer_lot(tmp_path, lignes, perimetre, source), SEUILS_ECHANTILLON)
+
+
+def test_conformite_non_renseignee_chargee_hors_taux(tmp_path, lignes, perimetre, source):
+    for l in lignes:
+        l["conformite_limites_pc_prelevement"] = None
+    base = tmp_path / "db.sqlite"
+    charger_lot(controler_lot(preparer_lot(tmp_path, lignes, perimetre, source)), perimetre, base)
+    with sqlite3.connect(base) as c:
+        assert c.execute("SELECT DISTINCT conformite_limites_pc_prelevement "
+                         "FROM fact_prelevement").fetchall() == [("NR",)]
+
+
 def test_ligne_incomplete_rejetee_conservee_avec_motif(tmp_path, lignes, perimetre, source):
     lignes[0]["code_commune"] = None
     base = tmp_path / "db.sqlite"

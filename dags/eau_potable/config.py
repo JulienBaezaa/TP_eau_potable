@@ -111,12 +111,14 @@ class SeuilsQualite:
     taux_rejet_max_pct: float  # au-delà, le lot est jugé inexploitable
     taux_statut_inconnu_max_pct: float  # résultats texte non interprétés
     taux_non_mesure_alerte_pct: float  # avertissement seulement
+    taux_atypique_alerte_pct: float = 0.1  # valeurs atypiques : avertissement seulement
 
 
 SEUILS = SeuilsQualite(
     taux_rejet_max_pct=float(os.getenv("EAU_TAUX_REJET_MAX_PCT", "1")),
     taux_statut_inconnu_max_pct=float(os.getenv("EAU_TAUX_INCONNU_MAX_PCT", "0.5")),
     taux_non_mesure_alerte_pct=float(os.getenv("EAU_TAUX_NON_MESURE_ALERTE_PCT", "1")),
+    taux_atypique_alerte_pct=float(os.getenv("EAU_TAUX_ATYPIQUE_ALERTE_PCT", "0.1")),
 )
 
 

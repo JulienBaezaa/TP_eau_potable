@@ -186,7 +186,7 @@ l'ancien détail dénormalisé.
 |---|---|
 | `code_station` | → `dim_station` |
 | `date_prelevement`, `date_jour`, `mois` | Date-heure locale, jour, mois (AAAA-MM) |
-| `conformite_limites_bact_prelevement` … `conformite_references_pc_prelevement` | `C` conforme, `N` non conforme, `D` dérogation, `S` sans objet, NULL |
+| `conformite_limites_bact_prelevement` … `conformite_references_pc_prelevement` | `C` conforme, `N` non conforme, `D` dérogation, `S` sans objet, `NR` non renseigné (vide dans la source) |
 | `conclusion_conformite_prelevement` | Texte ARS, affichage seulement |
 
 ### `agg_qualite_commune`

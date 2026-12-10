@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 from datetime import date, datetime
 from pathlib import Path
@@ -57,8 +58,11 @@ def connecter(base: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(base, isolation_level=None)  # transactions explicites
     conn.execute("PRAGMA foreign_keys = ON")
     _migrer_modele_etoile(conn)
-    conn.executescript((SQL_DIR / "schema.sql").read_text(encoding="utf-8"))
+    schema = (SQL_DIR / "schema.sql").read_text(encoding="utf-8")
+    conn.executescript(schema)
     _migrer(conn)
+    if _reconstruire_si_contrainte_ancienne(conn, "fact_prelevement", "'NR'", schema):
+        conn.executescript(schema)  # index et vues supprimés avec l'ancienne table
     return conn
 
 
@@ -86,6 +90,37 @@ def _migrer(conn: sqlite3.Connection) -> None:
                      "SET debit_pct = CAST(TRIM(REPLACE(debit, '%', '')) AS REAL) "
                      "WHERE debit IS NOT NULL")
         conn.execute("ALTER TABLE prelevement_reseau DROP COLUMN debit")
+
+
+def _reconstruire_si_contrainte_ancienne(conn: sqlite3.Connection, table: str,
+                                         marqueur: str, schema: str) -> bool:
+    """Reconstruit une table dont les CHECK sont anciens (SQLite ne sait pas les modifier).
+
+    Procédure SQLite : nouvelle table, copie, suppression, renommage, clés étrangères
+    coupées le temps de l'opération ; les vues sont supprimées puis recréées."""
+    (ddl,) = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+                          (table,)).fetchone()
+    if marqueur in ddl:
+        return False
+    log.warning("Contraintes de %s mises à jour (%s) : reconstruction", table, marqueur)
+    creation = re.search(rf"CREATE TABLE IF NOT EXISTS {table} \(.*?\n\);", schema, re.S)
+    colonnes = ", ".join(r[1] for r in conn.execute(f"PRAGMA table_info({table})"))
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        for (vue,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'view'").fetchall():
+            conn.execute(f"DROP VIEW {vue}")
+        conn.execute(creation.group(0).replace(f"EXISTS {table} (", f"EXISTS {table}_neuf ("))
+        conn.execute(f"INSERT INTO {table}_neuf ({colonnes}) SELECT {colonnes} FROM {table}")
+        conn.execute(f"DROP TABLE {table}")
+        conn.execute(f"ALTER TABLE {table}_neuf RENAME TO {table}")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+    return True
 
 
 def _vers_sqlite(v):

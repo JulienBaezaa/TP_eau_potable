@@ -94,6 +94,26 @@ _PONCTUATION = ".,;:!?()«»\"'’"
 _ESPACE_AVANT_POINT = re.compile(r" +(?=[.,])")
 _POINT_COLLE = re.compile(r"\.(?=[A-ZÀ-Ý])")  # « mesurés.Cependant » ; « 0.5 » épargné
 
+# Valeurs manquantes : trois cas (docs/02_pipeline.md §4).
+#  1. champ obligatoire (CHAMPS_OBLIGATOIRES) vide → ligne rejetée ;
+#  2. absence structurelle (pas de limite, pas d'installation amont, pas de n° CAS…)
+#     → null conservé : il a un sens et les contraintes du schéma en dépendent ;
+#  3. catégorie descriptive vide → catégorie explicite, comptée dans le résumé.
+NON_RENSEIGNE = "Non renseigné"
+CONFORMITE_NON_RENSEIGNEE = "NR"  # ni C, N, D ni S : exclu des taux de conformité
+CATEGORIES_DESCRIPTIVES = ("nom_departement", "nom_commune", "nom_uge", "nom_distributeur",
+                           "nom_moa", "libelle_parametre", "libelle_unite")
+
+# Valeurs physiquement impossibles → rejet « valeur_hors_bornes ».
+BORNES_PHYSIQUES = {"PH": (0.0, 14.0), "TEAU": (-1.0, 40.0)}  # code_parametre_se → [min, max]
+UNITES_SIGNEES = {"°C", "SANS OBJET"}  # seules unités où une valeur négative a un sens
+VALEUR_HORS_BORNES = "valeur_hors_bornes"
+# Valeur atypique : écart robuste |0,6745 × (x − médiane) / MAD| au-delà du seuil, calculé
+# par paramètre sur les valeurs quantifiées. Signalée, jamais supprimée : sur le 35, ce sont
+# de vrais incidents confirmés par l'ARS (turbidité 33 NFU, nickel 23,6 µg/L…).
+SCORE_ATYPIQUE_MAX = 10.0
+MIN_VALEURS_ATYPIQUE = 20  # en dessous, la médiane d'un paramètre n'est pas fiable
+
 
 def normaliser_texte(v):
     """Supprime les espaces parasites ; une chaîne vide devient None."""
@@ -156,6 +176,85 @@ def reparer_mots_coupes(textes) -> dict[str, str]:
     return repares
 
 
+def completer_categories(ligne: dict) -> list[str]:
+    """Remplace les catégories vides par une catégorie explicite ; renvoie les colonnes."""
+    vides = [c for c in CATEGORIES_DESCRIPTIVES if ligne.get(c) is None]
+    for c in vides:
+        ligne[c] = NON_RENSEIGNE
+    for c in CHAMPS_CONFORMITE[:4]:  # les 4 codes ; la conclusion reste un texte libre
+        if ligne.get(c) is None:
+            ligne[c] = CONFORMITE_NON_RENSEIGNEE
+            vides.append(c)
+    return vides
+
+
+def hors_bornes(code_parametre_se: str | None, unite: str | None,
+                valeur: float | None) -> bool:
+    """Vrai si la valeur est physiquement impossible (pH 15, concentration négative…)."""
+    if valeur is None:
+        return False
+    bas, haut = BORNES_PHYSIQUES.get(code_parametre_se, (None, None))
+    if bas is not None:
+        return not bas <= valeur <= haut
+    return valeur < 0 and unite not in UNITES_SIGNEES
+
+
+def valeurs_atypiques(mesures: list[dict], seuil: float = SCORE_ATYPIQUE_MAX) -> list[dict]:
+    """Mesures quantifiées très éloignées de la médiane de leur paramètre (score robuste)."""
+    par_parametre = defaultdict(list)
+    for m in mesures:
+        if m["statut_resultat"] == "quantifie":
+            par_parametre[m["code_parametre"]].append(m)
+    atypiques = []
+    for code, ms in par_parametre.items():
+        if len(ms) < MIN_VALEURS_ATYPIQUE:
+            continue
+        valeurs = sorted(m["valeur_numerique"] for m in ms)
+        mediane = _mediane(valeurs)
+        mad = _mediane(sorted(abs(v - mediane) for v in valeurs))
+        if not mad:
+            continue
+        for m in ms:
+            score = 0.6745 * (m["valeur_numerique"] - mediane) / mad
+            if abs(score) > seuil:
+                atypiques.append({"cle_analyse": m["cle_analyse"], "code_parametre": code,
+                                  "code_prelevement": m["code_prelevement"],
+                                  "valeur": m["valeur_numerique"], "mediane": mediane,
+                                  "score": round(score, 1)})
+    return sorted(atypiques, key=lambda a: -abs(a["score"]))
+
+
+def _mediane(valeurs_triees: list[float]) -> float:
+    n = len(valeurs_triees)
+    return (valeurs_triees[(n - 1) // 2] + valeurs_triees[n // 2]) / 2
+
+
+def controler_geographie(stations: list[dict]) -> dict:
+    """Commune hors du département du lot, et code commune porté par plusieurs noms.
+
+    Une commune d'un département voisin est normale si l'ouvrage prélevé (installation ou
+    UDI) est géré par le département : son code SISE commence par « 0 » + département
+    (ex. usine de Rophemel, Côtes-d'Armor, exploitée pour Rennes). Sinon : incohérence."""
+    expliquees, incoherentes = [], []
+    noms = defaultdict(set)
+    for s in stations:
+        noms[s["code_commune"]].add(s["nom_commune"])
+        if s["code_commune"].startswith(s["code_departement"]):
+            continue
+        ouvrage = s["code_installation"] or s["code_reseau"] or ""
+        cible = expliquees if ouvrage.startswith(f"0{s['code_departement']}") else incoherentes
+        cible.append(s["code_station"])
+    multiples = sorted(c for c, n in noms.items() if len(n) > 1)
+    return {
+        "nb_stations_commune_limitrophe": len(expliquees),
+        "stations_commune_limitrophe": sorted(expliquees)[:20],
+        "nb_stations_geo_incoherentes": len(incoherentes),
+        "stations_geo_incoherentes": sorted(incoherentes)[:20],
+        "nb_communes_noms_multiples": len(multiples),
+        "communes_noms_multiples": multiples[:20],
+    }
+
+
 def _nombre(texte: str) -> float | None:
     return float(texte.replace(",", ".")) if _NOMBRE.fullmatch(texte) else None
 
@@ -194,14 +293,15 @@ def identifier_station(ligne: dict, reseaux: list[dict]) -> dict | None:
         return {**commun, "code_station": f"I:{installation}:{ligne['code_commune']}",
                 "type_station": "installation", "code_reseau": None, "nom_reseau": None,
                 "code_installation": installation,
-                "nom_installation": ligne.get("nom_installation_amont")}
+                "nom_installation": ligne.get("nom_installation_amont") or NON_RENSEIGNE}
     codes = {normaliser_texte(r.get("code")): normaliser_texte(r.get("nom")) for r in reseaux}
     codes.pop(None, None)
     if len(codes) != 1:
         return None
     (code_reseau, nom_reseau), = codes.items()
     return {**commun, "code_station": f"R:{code_reseau}:{ligne['code_commune']}",
-            "type_station": "reseau", "code_reseau": code_reseau, "nom_reseau": nom_reseau,
+            "type_station": "reseau", "code_reseau": code_reseau,
+            "nom_reseau": nom_reseau or NON_RENSEIGNE,
             "code_installation": None, "nom_installation": None}
 
 
@@ -256,12 +356,14 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
     empreintes: dict[str, str] = {}  # cle_analyse → contenu de la 1re ligne retenue
     statuts: Counter = Counter()
     debits_illisibles: set[str] = set()  # texte de débit non converti en %
+    categories_completees: Counter = Counter()
 
     def rejeter(motif: str, brute: dict) -> None:
         rejets.append({"motif": motif, "ligne_brute": json.dumps(brute, ensure_ascii=False)})
 
     for brute in lignes:
         ligne = {k: normaliser_texte(v) for k, v in brute.items()}
+        vides = completer_categories(ligne)
         motif, quand = _motif_rejet(ligne, perimetre)
         if motif:
             rejeter(motif, brute)
@@ -287,7 +389,11 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
             ligne.get("resultat_numerique"),
             ligne.get("code_type_parametre"),
         )
+        if hors_bornes(ligne.get("code_parametre_se"), ligne.get("libelle_unite"), valeur):
+            rejeter(VALEUR_HORS_BORNES, brute)
+            continue
         statuts[statut] += 1
+        categories_completees.update(vides)
         mesures.append({
             **{c: ligne.get(c) for c in CHAMPS_MESURE},
             "cle_analyse": cle,
@@ -324,7 +430,7 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
                 reseaux[(code, code_reseau)] = {
                     "code_prelevement": code,
                     "code_reseau": code_reseau,
-                    "nom_reseau": normaliser_texte(r.get("nom")),
+                    "nom_reseau": normaliser_texte(r.get("nom")) or NON_RENSEIGNE,
                     "debit_pct": debit_pct,
                 }
 
@@ -336,6 +442,7 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
             p["conclusion_conformite_prelevement"] = conclusions[
                 p["conclusion_conformite_prelevement"]]
 
+    atypiques = valeurs_atypiques(mesures)
     incoherents = sorted(c for c, v in variantes_prelevement.items() if len(v) > 1)
     stations_instables, parametres_instables = stations.instables(), parametres.instables()
     par_motif = Counter(r["motif"] for r in rejets)
@@ -354,6 +461,10 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
         "nb_conclusions_distinctes": len(conclusions),
         "nb_conclusions_reparees": sum(a != b for a, b in conclusions.items()),
         "debits_illisibles": sorted(debits_illisibles)[:20],
+        "categories_non_renseignees": dict(categories_completees),
+        "nb_valeurs_atypiques": len(atypiques),
+        "valeurs_atypiques": atypiques[:20],
+        **controler_geographie(stations.lignes()),
         "prelevements_attributs_incoherents": incoherents[:20],
         "nb_prelevements_attributs_incoherents": len(incoherents),
         "stations_attributs_variables": stations_instables[:20],
@@ -361,15 +472,26 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
         "parametres_attributs_variables": parametres_instables[:20],
         "nb_parametres_attributs_variables": len(parametres_instables),
     }
-    return {
+    jeux = {
         "mesures": mesures,
         "prelevements": list(prelevements.values()),
         "stations": stations.lignes(),
         "parametres": parametres.lignes(),
         "prelevement_reseau": list(reseaux.values()),
-        "rejets": rejets,
-        "resume": resume,
     }
+    resume["valeurs_manquantes_pct"] = taux_valeurs_manquantes(jeux)
+    return {**jeux, "rejets": rejets, "resume": resume}
+
+
+def taux_valeurs_manquantes(jeux: dict[str, list[dict]]) -> dict[str, float]:
+    """« jeu.colonne » → % de null, pour les colonnes qui en ont (absences structurelles)."""
+    taux = {}
+    for jeu, lignes in jeux.items():
+        for c in COLONNES[jeu]:
+            nuls = sum(l.get(c) is None for l in lignes)
+            if nuls:
+                taux[f"{jeu}.{c}"] = round(100 * nuls / len(lignes), 2)
+    return taux
 
 
 def ecrire_jeu(chemin: Path, jeu: str, lignes: list[dict]) -> None:

@@ -43,6 +43,13 @@ def test_domaine_hors_liste_detecte_par_gx(tmp_path, lignes, perimetre, source):
     assert domaine["mesure"] == ["X"]
 
 
+def test_format_code_commune_detecte_par_gx(tmp_path, lignes, perimetre, source):
+    dossier = preparer_lot(tmp_path, lignes, perimetre, source)
+    modifier_jeu(dossier, "stations", "code_commune", "3526")
+    with pytest.raises(ControleQualiteEchoue, match="format_code_commune"):
+        controler_lot(str(dossier))
+
+
 def test_champ_obligatoire_vide_detecte_par_gx(tmp_path, lignes, perimetre, source):
     dossier = preparer_lot(tmp_path, lignes, perimetre, source)
     modifier_jeu(dossier, "mesures", "code_unite", None)
