@@ -1,7 +1,7 @@
 """Contrôles par colonne de la zone nettoyée avec Great Expectations (GX Core 1.x).
 
 Appelé par la tâche « controler_qualite », entre « nettoyer » et « charger_sqlite » :
-chaque CSV nettoyé est relu en DataFrame puis validé par une liste de règles (Expectations).
+chaque Parquet nettoyé est relu en DataFrame puis validé par une liste de règles (Expectations).
 
 Une règle GX = un contrôle du projet. Son « meta » porte le nom du contrôle et son niveau
 (critique / avertissement) ; qualite.py fusionne ces résultats avec les contrôles Python
@@ -28,7 +28,7 @@ COLONNES_OBLIGATOIRES_ANALYSE = (
     "cle_analyse", "code_prelevement", "code_parametre", "code_lieu_analyse",
     "code_commune", "code_unite",
 )
-COLONNES_CONFORMITE = {  # nom court du contrôle → colonne de prelevements.csv
+COLONNES_CONFORMITE = {  # nom court du contrôle → colonne de prelevements
     "limites_bact": "conformite_limites_bact_prelevement",
     "limites_pc": "conformite_limites_pc_prelevement",
     "references_bact": "conformite_references_bact_prelevement",
@@ -106,11 +106,11 @@ def construire_regles(seuils: SeuilsQualite = SEUILS) -> dict[str, list]:
 
 # --- Exécution -------------------------------------------------------------------------
 
-def _lire_csv(chemin: Path):
-    """CSV nettoyé → DataFrame tout en texte ; seule la cellule vide est manquante."""
-    import pandas as pd
+def _lire_parquet(chemin: Path):
+    """Parquet nettoyé → DataFrame ; les types du schéma (SCHEMAS) sont conservés."""
+    import pyarrow.parquet as pq
 
-    return pd.read_csv(chemin, dtype=str, keep_default_na=False, na_values=[""])
+    return pq.read_table(chemin).to_pandas()
 
 
 def _mesure(resultat_regle) -> object:
@@ -140,7 +140,7 @@ def _vers_controle(resultat_regle) -> dict:
 
 def valider_zone_nettoyee(dossier_nettoye: str | Path,
                           seuils: SeuilsQualite = SEUILS) -> list[dict]:
-    """Valide chaque CSV du lot avec ses règles ; renvoie un contrôle par règle."""
+    """Valide chaque Parquet du lot avec ses règles ; renvoie un contrôle par règle."""
     os.environ.setdefault("GX_ANALYTICS_ENABLED", "false")  # pas de télémétrie
     import great_expectations as gx
     from great_expectations.data_context.types.base import ProgressBarsConfig
@@ -150,7 +150,7 @@ def valider_zone_nettoyee(dossier_nettoye: str | Path,
 
     controles = []
     for jeu, regles in construire_regles(seuils).items():
-        donnees = _lire_csv(Path(dossier_nettoye) / FICHIERS[jeu])
+        donnees = _lire_parquet(Path(dossier_nettoye) / FICHIERS[jeu])
         batch = contexte.data_sources.pandas_default.read_dataframe(donnees)
         resultat = batch.validate(gx.ExpectationSuite(name=jeu, expectations=regles),
                                   result_format="SUMMARY")

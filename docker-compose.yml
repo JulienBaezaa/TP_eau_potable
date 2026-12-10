@@ -16,9 +16,9 @@ services:
       # Métadonnées Airflow dans un volume : l'historique survit à un redémarrage.
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/meta/airflow.db
       EAU_DATA_DIR: /opt/airflow/data
-      # Great Expectations installé au démarrage du conteneur (suffisant pour le TP ;
+      # Great Expectations et pyarrow (Parquet) installés au démarrage du conteneur (suffisant pour le TP ;
       # en production on construirait une image dérivée). Pas de télémétrie GX.
-      _PIP_ADDITIONAL_REQUIREMENTS: "great_expectations>=1.5,<2"
+      _PIP_ADDITIONAL_REQUIREMENTS: "great_expectations>=1.5,<2 pyarrow>=17"
       GX_ANALYTICS_ENABLED: "false"
       # Surcharges optionnelles (voir dags/eau_potable/config.py et docs/02_pipeline.md §8) :
       EAU_CODE_DEPARTEMENT: ${EAU_CODE_DEPARTEMENT:-35}

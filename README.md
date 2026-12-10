@@ -38,7 +38,7 @@ distribuée (API Hub'Eau), les fiabilise et produit des indicateurs territoriaux
 │       ├── agregats.py          # tables agg_* depuis sql/agregats/
 │       ├── audit.py             # table run_audit (aussi en cas d'échec)
 │       └── sql/                 # schema.sql + agregats/*.sql
-├── data/                        # raw/ (JSON), clean/ (CSV), eau_potable.db (hors Git)
+├── data/                        # raw/ (JSON), clean/ (Parquet), eau_potable.db (hors Git)
 ├── notebooks/
 │   └── reponses_questions.ipynb # réponses Q1 à Q22, requêtes sur la base
 ├── tests/                       # pytest, sans Airflow

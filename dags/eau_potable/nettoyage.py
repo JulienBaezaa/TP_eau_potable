@@ -1,4 +1,4 @@
-"""Tâche « nettoyer » : zone brute → zone nettoyée (fichiers CSV).
+"""Tâche « nettoyer » : zone brute → zone nettoyée (fichiers Parquet typés).
 
 Transformations (justifiées dans docs/02_pipeline.md §4) :
   * normalisation des textes (espaces, chaînes vides → null) ;
@@ -6,12 +6,17 @@ Transformations (justifiées dans docs/02_pipeline.md §4) :
   * interprétation du résultat texte en « statut_resultat » + valeur numérique,
     car resultat_numerique vaut 0 pour « <seuil » ET pour les qualitatifs ;
   * découpage aux trois grains : analyse, prélèvement, prélèvement × réseau ;
-  * mise à l'écart (rejets) des lignes inexploitables, avec leur motif.
+  * mise à l'écart (rejets) des lignes inexploitables, avec leur motif ;
+  * doublons de clé : copie exacte écartée (rejet « doublon_exact »), clé identique avec
+    des valeurs différentes écartée (rejet « doublon_conflictuel ») ET bloquante au contrôle ;
+  * écriture en Parquet avec un schéma explicite (SCHEMAS) : les types survivent au fichier.
+
+Les noms de colonnes de l'API sont conservés (déjà en snake_case, documentés par Hub'Eau) ;
+seules les colonnes dérivées reçoivent un nom propre au projet (docs/02_pipeline.md §4).
 """
 
 from __future__ import annotations
 
-import csv
 import hashlib
 import json
 import logging
@@ -19,6 +24,9 @@ import re
 from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from eau_potable.config import PERIMETRE, STOCKAGE, Perimetre
 from eau_potable.extraction import lire_lot_brut
@@ -45,18 +53,29 @@ CHAMPS_ANALYSE = (
 )
 
 FICHIERS = {
-    "analyses": "analyses.csv",
-    "prelevements": "prelevements.csv",
-    "prelevement_reseau": "prelevement_reseau.csv",
-    "rejets": "rejets.csv",
+    "analyses": "analyses.parquet",
+    "prelevements": "prelevements.parquet",
+    "prelevement_reseau": "prelevement_reseau.parquet",
+    "rejets": "rejets.parquet",
 }
-COLONNES_CSV = {
+_TEXTE, _REEL = pa.string(), pa.float64()
+_TYPES = {  # colonnes non textuelles ; toutes les autres sont des chaînes
+    "resultat_numerique": _REEL,
+    "valeur_numerique": _REEL,
+    "seuil": _REEL,
+    "date_prelevement": pa.timestamp("s"),  # heure locale, sans fuseau (le « Z » est décoratif)
+    "date_jour": pa.date32(),
+}
+COLONNES = {
     "analyses": ("cle_analyse", *CHAMPS_ANALYSE, "statut_resultat", "valeur_numerique", "seuil"),
     "prelevements": (*CHAMPS_PRELEVEMENT, "date_prelevement", "date_jour", "mois"),
     "prelevement_reseau": ("code_prelevement", "code_reseau", "nom_reseau", "debit"),
     "rejets": ("motif", "ligne_brute"),
 }
-COLONNES_REELLES = {"resultat_numerique", "valeur_numerique", "seuil"}
+SCHEMAS = {
+    jeu: pa.schema([(c, _TYPES.get(c, _TEXTE)) for c in colonnes])
+    for jeu, colonnes in COLONNES.items()
+}
 RESUME = "resume.json"
 
 STATUTS = ("quantifie", "inferieur_seuil", "superieur_seuil", "qualitatif", "non_mesure",
@@ -106,6 +125,9 @@ def cle_analyse(ligne: dict) -> str:
     return hashlib.sha1(brut.encode("utf-8")).hexdigest()
 
 
+DOUBLON_EXACT, DOUBLON_CONFLICTUEL = "doublon_exact", "doublon_conflictuel"
+
+
 def _motif_rejet(ligne: dict, perimetre: Perimetre) -> tuple[str | None, datetime | None]:
     manquants = [c for c in CHAMPS_OBLIGATOIRES if ligne.get(c) is None]
     if manquants:
@@ -127,15 +149,29 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
     prelevements: dict[str, dict] = {}
     variantes_prelevement: dict[str, set] = defaultdict(set)
     reseaux: dict[tuple[str, str], dict] = {}
+    empreintes: dict[str, str] = {}  # cle_analyse → contenu de la 1re ligne retenue
     statuts: Counter = Counter()
+
+    def rejeter(motif: str, brute: dict) -> None:
+        rejets.append({"motif": motif, "ligne_brute": json.dumps(brute, ensure_ascii=False)})
 
     for brute in lignes:
         ligne = {k: normaliser_texte(v) for k, v in brute.items()}
         motif, quand = _motif_rejet(ligne, perimetre)
         if motif:
-            rejets.append({"motif": motif,
-                           "ligne_brute": json.dumps(brute, ensure_ascii=False)})
+            rejeter(motif, brute)
             continue
+
+        # Doublon de clé métier : la 1re occurrence est gardée, les suivantes sont rejetées.
+        # Copie exacte (pagination qui a relu une ligne) : sans perte d'information.
+        # Valeurs différentes : impossible de choisir la bonne, le contrôle qualité bloque.
+        cle = cle_analyse(ligne)
+        empreinte = json.dumps(ligne, sort_keys=True, ensure_ascii=False)
+        if cle in empreintes:
+            rejeter(DOUBLON_EXACT if empreintes[cle] == empreinte else DOUBLON_CONFLICTUEL,
+                    brute)
+            continue
+        empreintes[cle] = empreinte
 
         statut, valeur, seuil = interpreter_resultat(
             ligne.get("resultat_alphanumerique"),
@@ -144,7 +180,7 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
         )
         statuts[statut] += 1
         analyses.append({
-            "cle_analyse": cle_analyse(ligne),
+            "cle_analyse": cle,
             **{c: ligne.get(c) for c in CHAMPS_ANALYSE},
             "statut_resultat": statut,
             "valeur_numerique": valeur,
@@ -156,8 +192,8 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
         variantes_prelevement[code].add(json.dumps(attributs, sort_keys=True))
         prelevements.setdefault(code, {
             **attributs,
-            "date_prelevement": quand.isoformat(timespec="seconds"),
-            "date_jour": quand.date().isoformat(),
+            "date_prelevement": quand.replace(microsecond=0),
+            "date_jour": quand.date(),
             "mois": quand.strftime("%Y-%m"),
         })
         for r in brute.get("reseaux") or []:
@@ -171,13 +207,16 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
                 })
 
     incoherents = sorted(c for c, v in variantes_prelevement.items() if len(v) > 1)
+    par_motif = Counter(r["motif"] for r in rejets)
     resume = {
         "nb_lignes_brutes": len(lignes),
         "nb_analyses": len(analyses),
         "nb_prelevements": len(prelevements),
         "nb_liens_reseau": len(reseaux),
         "nb_rejets": len(rejets),
-        "rejets_par_motif": dict(Counter(r["motif"] for r in rejets)),
+        "rejets_par_motif": dict(par_motif),
+        "nb_doublons_exacts": par_motif[DOUBLON_EXACT],
+        "nb_doublons_conflictuels": par_motif[DOUBLON_CONFLICTUEL],
         "statuts_resultat": {s: statuts.get(s, 0) for s in STATUTS},
         "prelevements_attributs_incoherents": incoherents[:20],
         "nb_prelevements_attributs_incoherents": len(incoherents),
@@ -191,22 +230,16 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
     }
 
 
-def _ecrire_csv(chemin: Path, colonnes: tuple[str, ...], lignes: list[dict]) -> None:
-    """CSV UTF-8, séparateur « , » ; une valeur absente est une cellule vide."""
-    with chemin.open("w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=colonnes, extrasaction="ignore")
-        w.writeheader()
-        w.writerows(lignes)
+def ecrire_jeu(chemin: Path, jeu: str, lignes: list[dict]) -> None:
+    """Écrit un jeu en Parquet avec son schéma ; une valeur absente est un null typé."""
+    table = pa.Table.from_pylist([{c: l.get(c) for c in COLONNES[jeu]} for l in lignes],
+                                 schema=SCHEMAS[jeu])
+    pq.write_table(table, chemin, compression="zstd")
 
 
-def lire_csv(chemin: Path) -> list[dict]:
-    """Relit un CSV de la zone nettoyée : cellule vide → None, réels typés."""
-    with chemin.open(encoding="utf-8", newline="") as f:
-        return [
-            {k: (None if v == "" else float(v) if k in COLONNES_REELLES else v)
-             for k, v in l.items()}
-            for l in csv.DictReader(f)
-        ]
+def lire_jeu(chemin: Path) -> list[dict]:
+    """Relit un Parquet de la zone nettoyée : types natifs (float, date, datetime, None)."""
+    return pq.read_table(chemin).to_pylist()
 
 
 def nettoyer_lot(
@@ -223,11 +256,12 @@ def nettoyer_lot(
     cible = zone_nettoyee / source.relative_to(zone_brute)
     cible.mkdir(parents=True, exist_ok=True)
     for jeu, fichier in FICHIERS.items():
-        _ecrire_csv(cible / fichier, COLONNES_CSV[jeu], resultat[jeu])
+        ecrire_jeu(cible / fichier, jeu, resultat[jeu])
     resume = {**resultat["resume"], "run_id": manifeste["run_id"],
               "count_annonce": manifeste["count_annonce"], "lot_brut": str(source)}
     (cible / RESUME).write_text(json.dumps(resume, ensure_ascii=False, indent=2),
                                 encoding="utf-8")
-    log.info("Lot nettoyé : %d analyses, %d prélèvements, %d rejets",
-             resume["nb_analyses"], resume["nb_prelevements"], resume["nb_rejets"])
+    log.info("Lot nettoyé : %d analyses, %d prélèvements, %d rejets %s",
+             resume["nb_analyses"], resume["nb_prelevements"], resume["nb_rejets"],
+             resume["rejets_par_motif"])
     return str(cible)

@@ -10,7 +10,7 @@ bronze ──nettoyer──▶ silver ──[controler_qualite : Python + GX]─
 
 - **Quality gate** : décide si le lot est chargé
 - **Fail fast** : bloque **avant** SQLite, la base reste cohérente
-- **Silver** : CSV typés → règles métier
+- **Silver** : Parquet typés → règles métier
 - **Pas de nouvelle tâche** : DAG, chargement et `run_audit` inchangés
 
 ## Vocabulaire GX
@@ -18,7 +18,7 @@ bronze ──nettoyer──▶ silver ──[controler_qualite : Python + GX]─
 | Mot-clé | Dans le projet |
 |---|---|
 | **Data Context** éphémère | `get_context(mode="ephemeral")`, en mémoire |
-| **`pandas_default.read_dataframe`** | CSV relu → **Batch** |
+| **`pandas_default.read_dataframe`** | Parquet relu → **Batch** |
 | **Expectation** | 1 règle déclarative = 1 contrôle |
 | **Expectation Suite** | 1 par fichier : `analyses`, `prelevements` |
 | **`batch.validate(suite)`** | Exécute les règles → résultats |
@@ -34,6 +34,7 @@ bronze ──nettoyer──▶ silver ──[controler_qualite : Python + GX]─
 |---|---|
 | `lot_non_vide` (row count) | `volume_egal_count_api` |
 | `unicite_cle_analyse`, `unicite_code_prelevement` | `coherence_brut_transforme_rejete` |
+| | `doublons_conflictuels`, `doublons_exacts` |
 | `non_vide_<colonne>` (not null) | `taux_rejet_pct` |
 | `domaine_*` (in set) | `attributs_prelevement_constants` |
 | `format_mois` (regex) | |
@@ -45,13 +46,13 @@ bronze ──nettoyer──▶ silver ──[controler_qualite : Python + GX]─
 1. **Import tardif** de GX dans la tâche (le scheduler analyse le DAG souvent)
 2. **Télémétrie off** : `GX_ANALYTICS_ENABLED=false`
 3. **Suites** construites depuis `SeuilsQualite` (variables `EAU_*`)
-4. Pour chaque CSV : `read_dataframe` → `validate` → résultats
+4. Pour chaque Parquet : `read_dataframe` → `validate` → résultats
 5. **Fusion** Python + GX → `rapport_qualite.json` (champ `outil`)
 6. **Critique KO** → `ControleQualiteEchoue` → pas de chargement · **avertissement** → consigné seulement
 
 ## Installation
 
-- `requirements.txt` : `great_expectations>=1.5,<2` (version majeure figée)
+- `requirements.txt` : `great_expectations>=1.5,<2` (version majeure figée), `pyarrow` pour lire le Parquet
 - `docker-compose.yml` : `_PIP_ADDITIONAL_REQUIREMENTS` + `GX_ANALYTICS_ENABLED`
 
 ## Tests (`test_validation_gx.py`)

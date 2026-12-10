@@ -37,7 +37,7 @@ def test_audit_succes_trace_les_volumes(tmp_path, lignes, perimetre, source):
 
 
 def test_audit_echec_qualite_ecrit_puis_echoue(tmp_path, lignes, perimetre, source):
-    lignes.append(dict(lignes[0]))
+    lignes.append({**lignes[0], "resultat_alphanumerique": "999"})  # doublon conflictuel
     brut = extraire_brut("r1", perimetre, source, tmp_path / "raw",
                          session=FausseSession(pages_api(lignes, 2)))
     propre = nettoyer_lot(brut, perimetre, tmp_path / "raw", tmp_path / "clean")
@@ -48,7 +48,8 @@ def test_audit_echec_qualite_ecrit_puis_echoue(tmp_path, lignes, perimetre, sour
              "controler_qualite": "failed", "charger_sqlite": "upstream_failed"}
     a = construire_audit("r1", etats, TACHES, perimetre=perimetre, **zones(tmp_path))
     assert a["tache_en_echec"] == "controler_qualite"
-    assert a["controles_en_echec"] == "unicite_cle_analyse"
+    # 1 ligne sur 6 écartée : le taux de rejet dépasse aussi le seuil de 1 %
+    assert a["controles_en_echec"] == "taux_rejet_pct, doublons_conflictuels"
     assert a["nb_lignes_chargees"] is None
     with pytest.raises(ExecutionEnEchec, match="controler_qualite"):
         enregistrer_audit(a, tmp_path / "db.sqlite")

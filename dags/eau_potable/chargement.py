@@ -12,10 +12,11 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+from datetime import date, datetime
 from pathlib import Path
 
 from eau_potable.config import PERIMETRE, STOCKAGE, Perimetre
-from eau_potable.nettoyage import FICHIERS, RESUME, lire_csv
+from eau_potable.nettoyage import FICHIERS, RESUME, lire_jeu
 from eau_potable.qualite import RAPPORT
 
 log = logging.getLogger(__name__)
@@ -75,6 +76,15 @@ def _migrer(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE run_audit ADD COLUMN source_donnees TEXT")
 
 
+def _vers_sqlite(v):
+    """Dates Parquet → texte ISO 8601 (format des colonnes TEXT de schema.sql)."""
+    if isinstance(v, datetime):
+        return v.isoformat(timespec="seconds")
+    if isinstance(v, date):
+        return v.isoformat()
+    return v
+
+
 def _upsert(conn: sqlite3.Connection, table: str, lignes: list[dict]) -> None:
     cols, cles = COLONNES[table], CLES[table]
     maj = ", ".join(f"{c} = excluded.{c}" for c in cols if c not in cles)
@@ -82,7 +92,7 @@ def _upsert(conn: sqlite3.Connection, table: str, lignes: list[dict]) -> None:
     conn.executemany(
         f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))}) "
         f"ON CONFLICT ({', '.join(cles)}) {conflit}",
-        ([l.get(c) for c in cols] for l in lignes),
+        ([_vers_sqlite(l.get(c)) for c in cols] for l in lignes),
     )
 
 
@@ -127,11 +137,11 @@ def charger_lot(
         raise RuntimeError(f"Lot {dossier} non validé par les contrôles qualité")
 
     run_id = resume["run_id"]
-    jeux = {t: lire_csv(dossier / FICHIERS[j]) for t, j in JEU_SOURCE.items()}
+    jeux = {t: lire_jeu(dossier / FICHIERS[j]) for t, j in JEU_SOURCE.items()}
     for t in ("prelevements", "fact_analyses_eau"):
         for l in jeux[t]:
             l["run_id"] = run_id
-    rejets = lire_csv(dossier / FICHIERS["rejets"])
+    rejets = lire_jeu(dossier / FICHIERS["rejets"])
     attendu = {"nb_analyses": len(jeux["fact_analyses_eau"]),
                "nb_prelevements": len(jeux["prelevements"]),
                "nb_liens_reseau": len(jeux["prelevement_reseau"]),

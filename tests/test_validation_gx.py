@@ -1,6 +1,5 @@
 """Contrôles Great Expectations de la zone nettoyée (eau_potable.validation_gx)."""
 
-import csv
 import json
 from pathlib import Path
 
@@ -8,7 +7,7 @@ import pytest
 
 from conftest import FausseSession, pages_api
 from eau_potable.extraction import extraire_brut
-from eau_potable.nettoyage import nettoyer_lot
+from eau_potable.nettoyage import ecrire_jeu, lire_jeu, nettoyer_lot
 from eau_potable.qualite import ControleQualiteEchoue, controler_lot
 from eau_potable.validation_gx import valider_zone_nettoyee
 
@@ -19,15 +18,12 @@ def preparer_lot(tmp_path, lignes, perimetre, source) -> Path:
     return Path(nettoyer_lot(brut, perimetre, tmp_path / "raw", tmp_path / "clean"))
 
 
-def modifier_csv(chemin: Path, colonne: str, valeur: str) -> None:
-    with chemin.open(encoding="utf-8", newline="") as f:
-        lecteur = csv.DictReader(f)
-        colonnes, lignes = lecteur.fieldnames, list(lecteur)
+def modifier_analyses(dossier: Path, colonne: str, valeur) -> None:
+    """Altère la 1re analyse du Parquet nettoyé (simule un défaut que GX doit détecter)."""
+    chemin = dossier / "analyses.parquet"
+    lignes = lire_jeu(chemin)
     lignes[0][colonne] = valeur
-    with chemin.open("w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=colonnes)
-        w.writeheader()
-        w.writerows(lignes)
+    ecrire_jeu(chemin, "analyses", lignes)
 
 
 def test_lot_valide_rapport_fusionne(tmp_path, lignes, perimetre, source):
@@ -40,7 +36,7 @@ def test_lot_valide_rapport_fusionne(tmp_path, lignes, perimetre, source):
 
 def test_domaine_hors_liste_detecte_par_gx(tmp_path, lignes, perimetre, source):
     dossier = preparer_lot(tmp_path, lignes, perimetre, source)
-    modifier_csv(dossier / "analyses.csv", "code_type_parametre", "X")
+    modifier_analyses(dossier, "code_type_parametre", "X")
     domaine = next(c for c in valider_zone_nettoyee(dossier)
                    if c["nom"] == "domaine_type_parametre")
     assert not domaine["ok"]
@@ -49,7 +45,7 @@ def test_domaine_hors_liste_detecte_par_gx(tmp_path, lignes, perimetre, source):
 
 def test_champ_obligatoire_vide_detecte_par_gx(tmp_path, lignes, perimetre, source):
     dossier = preparer_lot(tmp_path, lignes, perimetre, source)
-    modifier_csv(dossier / "analyses.csv", "code_unite", "")
+    modifier_analyses(dossier, "code_unite", None)
     with pytest.raises(ControleQualiteEchoue, match="non_vide_code_unite"):
         controler_lot(str(dossier))
 

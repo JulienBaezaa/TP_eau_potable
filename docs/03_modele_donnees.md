@@ -10,7 +10,7 @@
 | Zone | Emplacement | Format | Contenu | Rôle |
 |---|---|---|---|---|
 | Brute (bronze) | `data/raw/<dépt>_<début>_<fin>/<run_id>/` | JSON | `page_NNNN.json` (réponse API telle quelle) + `manifest.json` (requête, `count`, pages, horodatage) | Rejouer le nettoyage sans réinterroger l'API ; preuve de ce qui a été reçu |
-| Nettoyée (silver) | `data/clean/<dépt>_<début>_<fin>/<run_id>/` | **CSV** UTF-8 | `analyses.csv`, `prelevements.csv`, `prelevement_reseau.csv`, `rejets.csv`, `resume.json`, `rapport_qualite.json`, `chargement.json` | Données typées et dédoublonnées, rejets motivés, diagnostic sans base Airflow |
+| Nettoyée (silver) | `data/clean/<dépt>_<début>_<fin>/<run_id>/` | **Parquet** typé (zstd) | `analyses.parquet`, `prelevements.parquet`, `prelevement_reseau.parquet`, `rejets.parquet`, `resume.json`, `rapport_qualite.json`, `chargement.json` | Données typées et dédoublonnées, rejets motivés, diagnostic sans base Airflow |
 | Analyse (gold) | `data/eau_potable.db` | SQLite | tables ci-dessous | Base interrogeable par les agents |
 
 Chaque exécution a son propre dossier : on peut comparer deux exécutions fichier par fichier.

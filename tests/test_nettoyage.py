@@ -31,8 +31,8 @@ def test_trois_grains_et_dates_locales(lignes, perimetre):
     assert r["resume"]["nb_rejets"] == 0
     assert len(r["prelevements"]) == len({l["code_prelevement"] for l in lignes})
     p = r["prelevements"][0]
-    assert not p["date_prelevement"].endswith("Z")
-    assert p["mois"] == p["date_jour"][:7]
+    assert p["date_prelevement"].tzinfo is None  # heure locale : le « Z » est ignoré
+    assert p["mois"] == p["date_jour"].strftime("%Y-%m")
     assert len({a["cle_analyse"] for a in r["analyses"]}) == len(lignes)
 
 
@@ -64,3 +64,19 @@ def test_attributs_prelevement_incoherents_detectes(lignes, perimetre):
     lignes[1]["conformite_limites_pc_prelevement"] = "N"
     r = nettoyer_lignes(lignes, perimetre)
     assert r["resume"]["nb_prelevements_attributs_incoherents"] == 1
+
+
+def test_doublons_exacts_et_conflictuels_ecartes_avec_motif(lignes, perimetre):
+    copie = dict(lignes[0])
+    conflit = {**lignes[1], "resultat_alphanumerique": "999"}
+    r = nettoyer_lignes([*lignes, copie, conflit], perimetre)
+    assert r["resume"]["nb_analyses"] == len(lignes)
+    assert r["resume"]["rejets_par_motif"] == {"doublon_exact": 1, "doublon_conflictuel": 1}
+    assert r["resume"]["nb_doublons_exacts"] == r["resume"]["nb_doublons_conflictuels"] == 1
+    assert len({a["cle_analyse"] for a in r["analyses"]}) == len(r["analyses"])
+
+
+def test_doublon_avec_espaces_parasites_reste_exact(lignes, perimetre):
+    copie = {**lignes[0], "libelle_parametre": f"  {lignes[0]['libelle_parametre']} "}
+    r = nettoyer_lignes([*lignes, copie], perimetre)
+    assert r["resume"]["rejets_par_motif"] == {"doublon_exact": 1}

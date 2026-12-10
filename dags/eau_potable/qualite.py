@@ -2,9 +2,10 @@
 
 Deux moteurs, un seul rapport (rapport_qualite.json) :
   * Python (ce module) : contrôles de volumes et de cohérence ENTRE fichiers
-    (count API, brut = transformé + rejeté, taux de rejet, attributs de prélèvement),
+    (count API, brut = transformé + rejeté, taux de rejet, doublons conflictuels,
+    attributs de prélèvement),
     qui ne portent pas sur les colonnes d'une table ;
-  * Great Expectations (validation_gx) : contrôles PAR COLONNE des CSV nettoyés
+  * Great Expectations (validation_gx) : contrôles PAR COLONNE des Parquet nettoyés
     (unicité, valeurs non nulles, domaines de valeurs, taux via « mostly »).
 
 Deux niveaux :
@@ -52,7 +53,11 @@ def _pct(n: int, total: int) -> float:
 def evaluer(resume: dict, seuils: SeuilsQualite = SEUILS) -> list[Controle]:
     """Contrôles de volumes et de cohérence, calculés sur resume.json."""
     nb = resume["nb_analyses"]
-    taux_rejet = _pct(resume["nb_rejets"], resume["nb_lignes_brutes"])
+    # Une copie exacte écartée ne fait perdre aucune information : elle est tracée dans les
+    # rejets mais ne compte pas comme ligne inexploitable.
+    doublons_exacts = resume.get("nb_doublons_exacts", 0)
+    conflictuels = resume.get("nb_doublons_conflictuels", 0)
+    taux_rejet = _pct(resume["nb_rejets"] - doublons_exacts, resume["nb_lignes_brutes"])
     return [
         Controle("volume_egal_count_api", CRITIQUE,
                  resume["nb_lignes_brutes"] == resume["count_annonce"],
@@ -61,7 +66,11 @@ def evaluer(resume: dict, seuils: SeuilsQualite = SEUILS) -> list[Controle]:
                  resume["nb_lignes_brutes"] == nb + resume["nb_rejets"],
                  f"{nb} + {resume['nb_rejets']}", f"= {resume['nb_lignes_brutes']}"),
         Controle("taux_rejet_pct", CRITIQUE, taux_rejet <= seuils.taux_rejet_max_pct,
-                 taux_rejet, f"<= {seuils.taux_rejet_max_pct}"),
+                 taux_rejet, f"<= {seuils.taux_rejet_max_pct} (hors doublons exacts)"),
+        Controle("doublons_conflictuels", CRITIQUE, conflictuels == 0, conflictuels,
+                 "0 clé d'analyse portée par des lignes aux valeurs différentes"),
+        Controle("doublons_exacts", AVERTISSEMENT, doublons_exacts == 0, doublons_exacts,
+                 "0 copie exacte (sinon la pagination a relu des lignes)"),
         Controle("attributs_prelevement_constants", CRITIQUE,
                  resume["nb_prelevements_attributs_incoherents"] == 0,
                  resume["nb_prelevements_attributs_incoherents"],

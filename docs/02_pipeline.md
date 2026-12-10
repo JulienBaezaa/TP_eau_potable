@@ -17,7 +17,7 @@ flowchart LR
     E --> F[construire_agregats]
     F --> G[auditer_execution<br/>trigger_rule = all_done]
     B -. pages JSON .-> RAW[(data/raw)]
-    C -. CSV .-> CLEAN[(data/clean)]
+    C -. Parquet .-> CLEAN[(data/clean)]
     E -. tables .-> DB[(data/eau_potable.db)]
     G -. run_audit .-> DB
 ```
@@ -44,7 +44,7 @@ des DAG par `dags/.airflowignore`.
 |---|---|---|---|---|
 | `verifier_source` | `extraction.verifier_source` | périmètre → `count` | périmètre invalide (6 à 12 mois, 1 département), source injoignable, `count = 0` | 2, toutes les 30 s |
 | `extraire_brut` | `extraction.extraire_brut` | API → `data/raw/<lot>/page_NNNN.json` + `manifest.json` | 4xx, 5xx persistants, `count` qui change entre pages, `Σ lignes ≠ count` | 2 |
-| `nettoyer` | `nettoyage.nettoyer_lot` | lot brut → `data/clean/<lot>/*.csv` + `resume.json` | lot brut illisible | 0 (déterministe) |
+| `nettoyer` | `nettoyage.nettoyer_lot` | lot brut → `data/clean/<lot>/*.parquet` + `resume.json` | lot brut illisible | 0 (déterministe) |
 | `controler_qualite` | `qualite.controler_lot` + `validation_gx` | lot nettoyé → `rapport_qualite.json` (Python + Great Expectations) | un contrôle **critique** échoue (§5) | 0 (déterministe) |
 | `charger_sqlite` | `chargement.charger_lot` | lot validé → base SQLite + `chargement.json` | lot non accepté, volumes en base ≠ lot, erreur SQL (rollback) | 2 |
 | `construire_agregats` | `agregats.construire_agregats` | base → `agg_qualite_commune`, `agg_parametres` | erreur SQL (rollback), table agrégée vide | 2 |
@@ -77,7 +77,10 @@ dossier, ce qui garde l'historique et permet de rejouer une étape sur un lot do
 | `valeur_numerique` (NULL si sans objet) et `seuil` | Seule valeur agrégeable ; « <0,020 » donne `seuil = 0.02` et pas de valeur |
 | `cle_analyse` = SHA-1 de `code_prelevement|code_parametre|code_lieu_analyse|code_commune` | Clé technique issue de Q2 |
 | Découpage en trois jeux : analyses, prélèvements, prélèvement × réseau | Trois grains distincts ; `reseaux` est N-N et ne doit pas multiplier les analyses |
-| Lignes inexploitables → `rejets.csv` avec un motif et la ligne brute en JSON | Champ obligatoire vide, date invalide ou hors fenêtre, autre département |
+| Lignes inexploitables → `rejets.parquet` avec un motif et la ligne brute en JSON | Champ obligatoire vide, date invalide ou hors fenêtre, autre département |
+| Doublon de `cle_analyse` : 1re occurrence gardée, les suivantes → `rejets.parquet` (`doublon_exact` ou `doublon_conflictuel`) | Une copie exacte (pagination qui relit une ligne) ne fait rien perdre ; deux valeurs différentes pour la même clé ne permettent pas de choisir : le contrôle `doublons_conflictuels` bloque le lot |
+| Écriture en **Parquet** (zstd) avec un schéma explicite (`nettoyage.SCHEMAS`) | Les types survivent au fichier : réels en `float64`, `date_prelevement` en `timestamp`, `date_jour` en `date`, textes nuls = `null` et non chaîne vide. 5 fois plus léger que le CSV (2,2 Mo contre 11 Mo) |
+| Noms de colonnes de l'API **conservés** | Déjà en snake_case et définis par la spécification Hub'Eau : les renommer casserait le lien avec la documentation officielle. Les colonnes dérivées ont un nom propre au projet (`cle_analyse`, `statut_resultat`, `valeur_numerique`, `seuil`, `date_jour`, `mois`) ; les champs inutiles sont écartés (`libelle_parametre_maj`, `libelle_parametre_web`) |
 
 Résultat sur le périmètre réel : 22 037 quantifiés, 44 078 inférieurs au seuil, 16 supérieurs,
 2 976 qualitatifs, 75 non mesurés, **0 inconnu, 0 rejet**.
@@ -91,7 +94,9 @@ Great Expectations est détaillée dans [04_great_expectations.md](04_great_expe
 |---|---|---|---|
 | `volume_egal_count_api` | Python | critique | lignes brutes = `count` annoncé |
 | `coherence_brut_transforme_rejete` | Python | critique | lignes brutes = lignes transformées + lignes rejetées |
-| `taux_rejet_pct` | Python | critique | ≤ 1 % (`EAU_TAUX_REJET_MAX_PCT`) |
+| `taux_rejet_pct` | Python | critique | ≤ 1 % de lignes inexploitables, hors doublons exacts (`EAU_TAUX_REJET_MAX_PCT`) |
+| `doublons_conflictuels` | Python | critique | 0 clé d'analyse portée par deux lignes aux valeurs différentes |
+| `doublons_exacts` | Python | avertissement | 0 copie exacte (sinon la pagination a relu des lignes) |
 | `attributs_prelevement_constants` | Python | critique | date, commune et conformité identiques sur toutes les lignes d'un prélèvement |
 | `lot_non_vide` | GX | critique | au moins 1 analyse |
 | `unicite_cle_analyse` | GX | critique | 0 doublon de `cle_analyse` |
@@ -100,7 +105,7 @@ Great Expectations est détaillée dans [04_great_expectations.md](04_great_expe
 | `domaine_statut_resultat` | GX | critique | une des 6 valeurs de `statut_resultat` |
 | `taux_resultat_non_interprete_pct` | GX | critique | ≤ 0,5 % de `inconnu` (`mostly = 0.995`) |
 | `taux_non_mesure_pct` | GX | avertissement | ≤ 1 % de « N.M. » (`mostly = 0.99`) |
-| `unicite_code_prelevement` / `format_mois` | GX | critique | grain et format de `prelevements.csv` |
+| `unicite_code_prelevement` / `format_mois` | GX | critique | grain et format de `prelevements.parquet` |
 | `domaine_conformite_<type>` | GX | critique | valeurs dans {C, N, D, S, vide}, pour chacune des 4 colonnes |
 
 Un contrôle critique en échec arrête le DAG **avant** le chargement : la base garde son état

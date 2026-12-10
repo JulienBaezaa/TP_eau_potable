@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,7 @@ from conftest import SEUILS_ECHANTILLON, FausseSession, pages_api
 from eau_potable.agregats import construire_agregats
 from eau_potable.chargement import charger_lot
 from eau_potable.extraction import extraire_brut
-from eau_potable.nettoyage import lire_csv, nettoyer_lot
+from eau_potable.nettoyage import lire_jeu, nettoyer_lot
 from eau_potable.qualite import ControleQualiteEchoue, controler_lot
 
 
@@ -23,9 +24,12 @@ def compter(base: Path, table: str) -> int:
         return c.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
 
 
-def test_zone_nettoyee_en_csv_types_relus(tmp_path, lignes, perimetre, source):
+def test_zone_nettoyee_en_parquet_types_conserves(tmp_path, lignes, perimetre, source):
     dossier = Path(preparer_lot(tmp_path, lignes, perimetre, source))
-    analyses = lire_csv(dossier / "analyses.csv")
+    analyses = lire_jeu(dossier / "analyses.parquet")
+    prelevements = lire_jeu(dossier / "prelevements.parquet")
+    assert all(isinstance(p["date_prelevement"], datetime) for p in prelevements)
+    assert all(type(p["date_jour"]) is date for p in prelevements)
     assert len(analyses) == len(lignes)
     quantifies = [a for a in analyses if a["statut_resultat"] == "quantifie"]
     assert quantifies and all(isinstance(a["valeur_numerique"], float) for a in quantifies)
@@ -39,9 +43,22 @@ def test_lot_valide_accepte(tmp_path, lignes, perimetre, source):
     assert rapport["statut"] == "accepte"
 
 
-def test_doublon_de_cle_bloque_le_lot(tmp_path, lignes, perimetre, source):
+def test_doublon_exact_ecarte_sans_bloquer(tmp_path, lignes, perimetre, source):
     lignes.append(dict(lignes[0]))
-    with pytest.raises(ControleQualiteEchoue, match="unicite_cle_analyse"):
+    base = tmp_path / "db.sqlite"
+    dossier = controler_lot(preparer_lot(tmp_path, lignes, perimetre, source))
+    rapport = json.loads((Path(dossier) / "rapport_qualite.json").read_text())
+    alerte = next(c for c in rapport["controles"] if c["nom"] == "doublons_exacts")
+    assert rapport["statut"] == "accepte" and alerte["mesure"] == 1 and not alerte["ok"]
+    charger_lot(dossier, perimetre, base)
+    assert compter(base, "fact_analyses_eau") == len(lignes) - 1
+    with sqlite3.connect(base) as c:
+        assert c.execute("SELECT motif FROM rejets").fetchall() == [("doublon_exact",)]
+
+
+def test_doublon_conflictuel_bloque_le_lot(tmp_path, lignes, perimetre, source):
+    lignes.append({**lignes[0], "resultat_alphanumerique": "999"})
+    with pytest.raises(ControleQualiteEchoue, match="doublons_conflictuels=1"):
         controler_lot(preparer_lot(tmp_path, lignes, perimetre, source))
 
 
@@ -65,7 +82,7 @@ def test_ligne_incomplete_rejetee_conservee_avec_motif(tmp_path, lignes, perimet
 
 
 def test_lot_rejete_jamais_charge(tmp_path, lignes, perimetre, source):
-    lignes.append(dict(lignes[0]))
+    lignes.append({**lignes[0], "resultat_alphanumerique": "999"})
     dossier = preparer_lot(tmp_path, lignes, perimetre, source)
     with pytest.raises(ControleQualiteEchoue):
         controler_lot(dossier)
