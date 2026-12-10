@@ -67,6 +67,21 @@ def test_audit_source_indisponible_sans_fichiers(tmp_path, perimetre):
     assert a["source_donnees"] is None
 
 
+def test_audit_ignore_les_fichiers_d_une_tentative_precedente(
+        tmp_path, lignes, perimetre, source):
+    brut = extraire_brut("r1", perimetre, source, tmp_path / "raw",
+                         session=FausseSession(pages_api(lignes, 2)))
+    propre = nettoyer_lot(brut, perimetre, tmp_path / "raw", tmp_path / "clean")
+    charger_lot(controler_lot(propre, SEUILS_ECHANTILLON), perimetre, tmp_path / "db.sqlite")
+    # « Clear » du run : l'extraction échoue cette fois, les fichiers d'avant restent sur disque
+    etats = {"verifier_source": "success", "extraire_brut": "failed",
+             **dict.fromkeys(TACHES[2:], "upstream_failed")}
+    a = construire_audit("r1", etats, TACHES, perimetre=perimetre, **zones(tmp_path))
+    assert a["source_donnees"] is None and a["statut_qualite"] is None
+    assert (a["nb_lignes_extraites"], a["nb_lignes_transformees"],
+            a["nb_lignes_chargees"]) == (None, None, None)
+
+
 def test_migration_ajoute_source_donnees_aux_bases_existantes(tmp_path):
     import sqlite3 as sq
 

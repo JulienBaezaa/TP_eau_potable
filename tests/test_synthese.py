@@ -79,3 +79,18 @@ def test_validation_echoue_si_fenetre_vide(tmp_path, base, perimetre):
     dossier = publier_synthese("r1", vide, base, tmp_path / "exports")
     with pytest.raises(ResultatsIncoherents, match="analyses_fenetre_non_vide"):
         valider_resultats(dossier, vide, base)
+
+
+def test_conformite_non_renseignee_comptee_dans_i3(tmp_path, lignes, perimetre, source):
+    for l in lignes:
+        l["conformite_limites_pc_prelevement"] = None
+    base = tmp_path / "db.sqlite"
+    charger_lot(controler_lot(preparer_lot(tmp_path, lignes, perimetre, source)), perimetre, base)
+    construire_agregats(base)
+    dossier = Path(publier_synthese("r1", perimetre, base, tmp_path / "exports"))
+    i3 = json.loads((dossier / SYNTHESE).read_text(encoding="utf-8"))["indicateurs"][
+        "i3_conformite"]["resultat"]
+    pc = next(l for l in i3 if l["indicateur"] == "limites_pc")
+    nb_p = len({l["code_prelevement"] for l in lignes})
+    assert pc["nb_non_renseigne"] == nb_p and pc["nb_evalues"] == 0
+    assert pc["taux_conformite_pct"] is None

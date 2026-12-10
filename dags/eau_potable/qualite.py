@@ -61,7 +61,7 @@ def evaluer(resume: dict, seuils: SeuilsQualite = SEUILS) -> list[Controle]:
         Controle("attributs_prelevement_constants", CRITIQUE,
                  resume["nb_prelevements_attributs_incoherents"] == 0,
                  resume["nb_prelevements_attributs_incoherents"],
-                 "0 prélèvement aux attributs divergents"),
+                 "0 prélèvement aux attributs (station comprise) divergents"),
         # Dimensions : la dernière version connue est retenue ; un changement (UGE, exploitant,
         # libellé…) est plausible dans le temps, donc signalé sans bloquer.
         Controle("attributs_station_stables", AVERTISSEMENT,

@@ -60,7 +60,7 @@ SQL = {
         SELECT '{nom}' AS indicateur,
                SUM(COALESCE({col} = 'C', 0)) AS nb_c, SUM(COALESCE({col} = 'D', 0)) AS nb_d,
                SUM(COALESCE({col} = 'N', 0)) AS nb_n, SUM(COALESCE({col} = 'S', 0)) AS nb_s,
-               SUM({col} IS NULL OR {col} = '') AS nb_vide,
+               SUM(COALESCE({col}, '') IN ('', 'NR')) AS nb_non_renseigne,
                SUM(COALESCE({col} IN ('C', 'D', 'N'), 0)) AS nb_evalues,
                ROUND(100.0 * SUM(COALESCE({col} IN ('C', 'D'), 0))
                      / NULLIF(SUM(COALESCE({col} IN ('C', 'D', 'N'), 0)), 0), 2)
@@ -173,8 +173,8 @@ DEFINITIONS = {
     "i3_conformite": {
         "question": "Quelle est la répartition des informations de conformité disponibles ?",
         "definition": "décision de l'ARS au grain prélèvement : C conforme, D dérogation, "
-                      "N non conforme, S sans objet",
-        "denominateur": "prélèvements évalués (C, D ou N) ; S et vide exclus ; D compté "
+                      "N non conforme, S sans objet, NR non renseigné (vide dans la source)",
+        "denominateur": "prélèvements évalués (C, D ou N) ; S et NR exclus ; D compté "
                         "conforme",
         "limites": "Limites de qualité (sanitaires) et références de qualité (fonctionnement "
                    "des installations) ne doivent pas être mélangées. La source ne dit pas "

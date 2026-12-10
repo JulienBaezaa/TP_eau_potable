@@ -175,3 +175,12 @@ def test_ancien_modele_migre(tmp_path, lignes, perimetre, source):
         tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"prelevements", "fact_analyses_eau"}.isdisjoint(tables)
     assert compter(base, "fact_mesure") == len(lignes)
+
+
+def test_relance_du_nettoyage_efface_les_fichiers_de_la_tentative_precedente(
+        tmp_path, lignes, perimetre, source):
+    propre = Path(preparer_lot(tmp_path, lignes, perimetre, source))
+    (propre / "chargement.json").write_text("{}", encoding="utf-8")  # tentative précédente
+    assert Path(preparer_lot(tmp_path, lignes, perimetre, source)) == propre
+    assert not (propre / "chargement.json").exists()
+    assert not propre.with_name(propre.name + ".tmp").exists()

@@ -109,7 +109,7 @@ Great Expectations est détaillée dans [04_great_expectations.md](04_great_expe
 | `taux_rejet_pct` | Python | critique | ≤ 1 % de lignes inexploitables, hors doublons exacts (`EAU_TAUX_REJET_MAX_PCT`) |
 | `doublons_conflictuels` | Python | critique | 0 clé d'analyse portée par deux lignes aux valeurs différentes |
 | `doublons_exacts` | Python | avertissement | 0 copie exacte (sinon la pagination a relu des lignes) |
-| `attributs_prelevement_constants` | Python | critique | date, commune et conformité identiques sur toutes les lignes d'un prélèvement |
+| `attributs_prelevement_constants` | Python | critique | date, commune, conformité et station identiques sur toutes les lignes d'un prélèvement |
 | `attributs_station_stables` / `attributs_parametre_stables` | Python | avertissement | aucun membre de dimension dont les attributs changent dans la fenêtre (hors nom d'UDI) |
 | `lot_non_vide` | GX | critique | au moins 1 analyse |
 | `unicite_cle_analyse` | GX | critique | 0 doublon de `cle_analyse` |
@@ -175,7 +175,9 @@ commune la plus contrôlée : Rennes (36 prélèvements).
 
 `auditer_execution` tourne même si une tâche amont échoue (`trigger_rule = all_done`). Elle lit
 l'état de chaque tâche (`ti.get_task_states`) et les fichiers du lot, écrit une ligne `run_audit`,
-puis échoue si l'exécution a échoué : le DAG reste rouge et le motif est dans le log.
+puis échoue si l'exécution a échoué : le DAG reste rouge et le motif est dans le log. Un fichier
+du lot n'est relu que si la tâche qui l'écrit a tourné pendant cette tentative : après un
+« Clear », les volumes d'une tentative précédente ne sont pas repris.
 
 ## 7 bis. Scénarios de démonstration (joués le 2026-12-03)
 

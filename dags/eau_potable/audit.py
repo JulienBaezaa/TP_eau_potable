@@ -33,6 +33,25 @@ def _lire(chemin: Path) -> dict | None:
     return json.loads(chemin.read_text(encoding="utf-8")) if chemin.exists() else None
 
 
+# Fichier du lot → tâche qui l'écrit, et états de cette tâche où il est à jour. Un fichier
+# n'est relu que si sa tâche a tourné pendant cette tentative : après un « Clear », un
+# fichier laissé par la tentative précédente ne doit pas être compté. Le rapport qualité est
+# écrit avant que controler_qualite échoue ; les autres fichiers, en fin de tâche réussie.
+PRODUCTEURS = {
+    MANIFESTE: ("extraire_brut", {"success"}),
+    RESUME: ("nettoyer", {"success"}),
+    RAPPORT: ("controler_qualite", {"success", "failed"}),
+    BILAN_CHARGEMENT: ("charger_sqlite", {"success"}),
+}
+
+
+def _lire_si_produit(dossier: Path, fichier: str, etats_taches: dict[str, str | None]) -> dict:
+    tache, etats_valides = PRODUCTEURS[fichier]
+    if etats_taches.get(tache) not in etats_valides:
+        return {}
+    return _lire(dossier / fichier) or {}
+
+
 def construire_audit(
     run_id: str,
     etats_taches: dict[str, str | None],
@@ -43,10 +62,10 @@ def construire_audit(
     zone_nettoyee: Path = STOCKAGE.zone_nettoyee,
 ) -> dict:
     lot = identifiant_lot(perimetre, run_id)
-    manifeste = _lire(zone_brute / lot / MANIFESTE) or {}
-    resume = _lire(zone_nettoyee / lot / RESUME) or {}
-    rapport = _lire(zone_nettoyee / lot / RAPPORT) or {}
-    bilan = _lire(zone_nettoyee / lot / BILAN_CHARGEMENT) or {}
+    manifeste = _lire_si_produit(zone_brute / lot, MANIFESTE, etats_taches)
+    resume = _lire_si_produit(zone_nettoyee / lot, RESUME, etats_taches)
+    rapport = _lire_si_produit(zone_nettoyee / lot, RAPPORT, etats_taches)
+    bilan = _lire_si_produit(zone_nettoyee / lot, BILAN_CHARGEMENT, etats_taches)
 
     en_echec = [t for t in ordre_taches if etats_taches.get(t) != "success"]
     premiere_erreur = next(

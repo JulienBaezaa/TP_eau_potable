@@ -2,7 +2,7 @@
 -- Période : un mois (type_periode = 'mois', periode = 'AAAA-MM') ou toute la
 -- fenêtre chargée (type_periode = 'total', periode = 'total').
 -- Conformité comptée au grain PRÉLÈVEMENT ; dénominateur = prélèvements évalués
--- (C, D ou N). « S » (sans objet) et vide sont exclus. « D » (dérogation) est
+-- (C, D ou N). « S » (sans objet) et « NR » (non renseigné) sont exclus. « D » (dérogation) est
 -- compté conforme, comme le fait l'ARS.
 DROP TABLE IF EXISTS agg_qualite_commune;
 CREATE TABLE agg_qualite_commune AS

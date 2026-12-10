@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import re
+import shutil
 from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
@@ -410,7 +411,10 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
         parametres.observer(ligne["code_parametre"], quand, attributs_parametre)
 
         code = ligne["code_prelevement"]
+        # La station est déduite des réseaux de chaque ligne : elle doit être la même pour
+        # toutes les lignes du prélèvement, sinon fact_prelevement et fact_mesure divergent.
         attributs = {c: ligne.get(c) for c in CHAMPS_PRELEVEMENT}
+        attributs["code_station"] = station["code_station"]
         variantes_prelevement[code].add(json.dumps(attributs, sort_keys=True))
         prelevements.setdefault(code, {
             **{c: ligne.get(c) for c in CHAMPS_CONFORMITE},
@@ -517,14 +521,20 @@ def nettoyer_lot(
     manifeste, lignes = lire_lot_brut(source)
     resultat = nettoyer_lignes(lignes, perimetre)
 
+    # Dossier .tmp puis renommage : une relance repart d'un dossier vide, sans fichier
+    # (rapport_qualite.json, chargement.json) laissé par une tentative précédente.
     cible = zone_nettoyee / source.relative_to(zone_brute)
-    cible.mkdir(parents=True, exist_ok=True)
+    tmp = cible.with_name(cible.name + ".tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
     for jeu, fichier in FICHIERS.items():
-        ecrire_jeu(cible / fichier, jeu, resultat[jeu])
+        ecrire_jeu(tmp / fichier, jeu, resultat[jeu])
     resume = {**resultat["resume"], "run_id": manifeste["run_id"],
               "count_annonce": manifeste["count_annonce"], "lot_brut": str(source)}
-    (cible / RESUME).write_text(json.dumps(resume, ensure_ascii=False, indent=2),
-                                encoding="utf-8")
+    (tmp / RESUME).write_text(json.dumps(resume, ensure_ascii=False, indent=2),
+                              encoding="utf-8")
+    shutil.rmtree(cible, ignore_errors=True)
+    tmp.rename(cible)
     log.info("Lot nettoyé : %d mesures, %d prélèvements, %d stations, %d paramètres, "
              "%d rejets %s", resume["nb_analyses"], resume["nb_prelevements"],
              resume["nb_stations"], resume["nb_parametres"], resume["nb_rejets"],

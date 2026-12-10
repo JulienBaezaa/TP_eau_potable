@@ -233,3 +233,12 @@ def test_geographie_commune_limitrophe_expliquee_ou_incoherente():
     assert g["stations_commune_limitrophe"] == ["I:035000085:22208"]
     assert g["stations_geo_incoherentes"] == ["I:022000001:22208"]
     assert g["communes_noms_multiples"] == ["35238"]
+
+
+def test_station_divergente_dans_un_prelevement_detectee(lignes, perimetre):
+    for l in lignes:
+        l["code_prelevement"] = "P1"
+    lignes[1]["reseaux"] = [{"code": "035000999", "nom": "AUTRE UDI"}]
+    r = nettoyer_lignes(lignes, perimetre)
+    assert len({m["code_station"] for m in r["mesures"]}) == 2
+    assert r["resume"]["prelevements_attributs_incoherents"] == ["P1"]
