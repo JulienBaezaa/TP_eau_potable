@@ -1,16 +1,6 @@
-"""DAG Airflow : qualité de l'eau potable (Hub'Eau → SQLite).
+"""Qualité de l'eau potable : API Hub'Eau → SQLite.
 
-Le DAG ne contient que l'orchestration ; la logique de chaque tâche vit dans
-le paquet eau_potable/ (testable sans Airflow). Seuls des chemins de lots et
-des compteurs transitent par XCom, jamais les données elles-mêmes.
-
-    verifier_source → extraire_brut → nettoyer → controler_qualite
-        → charger_sqlite → construire_agregats → publier_synthese
-        → valider_resultats → auditer_execution
-
-auditer_execution s'exécute dans tous les cas (trigger_rule all_done) : elle
-écrit la ligne run_audit, puis échoue si une tâche amont a échoué.
-"""
+Orchestration seulement : la logique est dans le paquet eau_potable/."""
 
 from __future__ import annotations
 

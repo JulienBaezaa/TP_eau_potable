@@ -1,19 +1,6 @@
-"""Tâche « contrôler la qualité » : bloque le chargement si le lot est douteux.
+"""Contrôles de volumes et de cohérence, fusionnés avec ceux de GX dans rapport_qualite.json.
 
-Deux moteurs, un seul rapport (rapport_qualite.json) :
-  * Python (ce module) : contrôles de volumes et de cohérence ENTRE fichiers
-    (count API, brut = transformé + rejeté, taux de rejet, doublons conflictuels,
-    attributs de prélèvement),
-    qui ne portent pas sur les colonnes d'une table ;
-  * Great Expectations (validation_gx) : contrôles PAR COLONNE des Parquet nettoyés
-    (unicité, valeurs non nulles, domaines de valeurs, taux via « mostly »).
-
-Deux niveaux :
-  * critique : le lot n'est PAS chargé, la tâche échoue (la base garde
-    l'état précédent, qui reste cohérent) ;
-  * avertissement : consigné dans le rapport, sans bloquer.
-Le rapport est écrit en zone nettoyée dans les deux cas.
-"""
+Un contrôle critique en échec bloque le chargement ; un avertissement est seulement consigné."""
 
 from __future__ import annotations
 

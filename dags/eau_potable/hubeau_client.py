@@ -1,11 +1,4 @@
-"""Accès HTTP à l'API Hub'Eau : retries, pagination et comptage.
-
-Les règles viennent de l'exploration (docs/01_source_donnees.md §4.3 et §8) :
-  * la fin de pagination est signalée par « next = null » (le code HTTP vaut
-    206 jusqu'à la dernière page, il ne permet pas de conclure) ;
-  * des 502 « Proxy Error » intermittents imposent des retries exponentiels ;
-  * une erreur 4xx (hors 429) est une requête invalide : on échoue tout de suite.
-"""
+"""Client HTTP Hub'Eau : retries, pagination (arrêt sur next = null) et comptage."""
 
 from __future__ import annotations
 

@@ -1,9 +1,4 @@
-"""Tâche « construire les agrégats » : (re)calcule les tables agg_* en SQL.
-
-Chaque fichier sql/agregats/*.sql reconstruit une table agrégée à partir des
-tables détaillées. Tous les fichiers passent dans une seule transaction : soit
-tous les agrégats sont à jour, soit aucun ne change.
-"""
+"""Reconstruit les tables agg_* à partir des scripts sql/agregats/, en une transaction."""
 
 from __future__ import annotations
 

@@ -1,9 +1,4 @@
-"""Tâches « vérifier la source » et « extraire en zone brute ».
-
-La zone brute conserve les réponses de l'API telles quelles (une page par
-fichier) et un manifeste. Elle n'est jamais modifiée après écriture : on peut
-toujours rejouer le nettoyage sur un lot brut sans réinterroger la source.
-"""
+"""Vérification de la source et extraction en zone brute (une page JSON par fichier + manifeste)."""
 
 from __future__ import annotations
 
@@ -63,11 +58,7 @@ def extraire_brut(
     session: requests.Session | None = None,
     **kwargs,
 ) -> str:
-    """Télécharge toutes les pages dans un dossier de lot ; renvoie son chemin.
-
-    Écriture dans un dossier temporaire puis renommage : un échec en cours de
-    route ne laisse jamais un lot partiel visible pour la tâche suivante.
-    """
+    """Télécharge toutes les pages (dossier .tmp puis renommage) ; renvoie le chemin du lot."""
     dossier = zone_brute / identifiant_lot(perimetre, run_id)
     tmp = dossier.with_name(dossier.name + ".tmp")
     shutil.rmtree(tmp, ignore_errors=True)
@@ -163,11 +154,7 @@ def rejouer_lot_brut(
     perimetre: Perimetre = PERIMETRE,
     zone_brute: Path = STOCKAGE.zone_brute,
 ) -> str:
-    """Copie le dernier lot brut dans le dossier de cette exécution, sans appeler l'API.
-
-    Le manifeste copié indique la source (« rejeu ») et le lot d'origine : la
-    traçabilité est conservée jusqu'à run_audit.
-    """
+    """Copie le dernier lot brut dans le dossier de cette exécution, sans appeler l'API."""
     origine = dernier_lot_brut(perimetre, zone_brute, exclure_run=run_id)
     dossier = zone_brute / identifiant_lot(perimetre, run_id)
     tmp = dossier.with_name(dossier.name + ".tmp")

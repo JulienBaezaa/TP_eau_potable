@@ -1,10 +1,6 @@
-"""Tâche « auditer l'exécution » : une ligne run_audit par exécution du DAG.
+"""Écrit une ligne run_audit par exécution, même si une tâche amont a échoué.
 
-Elle s'exécute même si une tâche amont a échoué (trigger_rule all_done). Les
-volumes sont relus dans les fichiers du lot (manifeste, résumé, rapport,
-bilan de chargement) : l'audit reflète ce qui a réellement été produit, et les
-mêmes fichiers permettent un diagnostic sans ouvrir la base Airflow.
-"""
+Les volumes sont relus dans les fichiers du lot (manifeste, résumé, rapport, chargement)."""
 
 from __future__ import annotations
 

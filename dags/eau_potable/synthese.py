@@ -1,20 +1,6 @@
-"""Partie 4 : export de synthèse (publier_synthese) et requête de validation finale
-(valider_resultats).
+"""Export de synthèse (indicateurs) et requête de validation finale.
 
-L'export répond aux 7 indicateurs obligatoires et aux 2 questions choisies, pour la
-fenêtre du périmètre uniquement. Il est calculé sur les tables détaillées de la base
-finale (vues v_prelevements et v_mesures), et chaque indicateur porte sa définition,
-son dénominateur et ses limites.
-
-Conventions (identiques au notebook) :
-* une analyse = une ligne de fact_mesure ;
-* un contrôle = un prélèvement (fact_prelevement) ;
-* taux de conformité = prélèvements conformes (C ou D) / prélèvements évalués (C, D ou N).
-  « S » (sans objet) et vide sont exclus du dénominateur.
-
-valider_resultats relit la base finale et l'export, affiche un tableau de synthèse
-dans les logs et échoue si le résultat est vide ou incohérent.
-"""
+Taux de conformité = prélèvements C ou D / prélèvements C, D ou N."""
 
 from __future__ import annotations
 

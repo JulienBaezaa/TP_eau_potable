@@ -1,12 +1,7 @@
-"""Tâche « charger » : zone nettoyée → base SQLite, de façon idempotente.
+"""Chargement idempotent de la zone nettoyée dans SQLite.
 
-Stratégie : remplacement atomique de la fenêtre. Dans UNE transaction, on
-met à jour les dimensions (upsert, jamais de suppression : elles sont partagées
-entre fenêtres), on supprime les FAITS de (département, fenêtre) puis on
-insère le lot validé. Relancer le DAG donne donc exactement le même état,
-prend en compte les corrections ARS et les lignes supprimées à la source, et
-un échec au milieu laisse la base dans son état précédent (rollback).
-"""
+En une transaction : upsert des dimensions, suppression des faits de la fenêtre,
+insertion du lot. Un échec fait un rollback."""
 
 from __future__ import annotations
 

@@ -1,15 +1,6 @@
-"""Configuration centrale du périmètre et de la source Hub'Eau.
+"""Périmètre et accès à l'API, définis ici seulement.
 
-Ce module est l'UNIQUE endroit où le périmètre (département, fenêtre
-temporelle) et les paramètres d'accès à l'API sont définis. Le script
-d'exploration et, plus tard, toutes les tâches du DAG l'importent :
-aucune tâche ne doit redéfinir ces valeurs (exigence « configuration du
-périmètre non dispersée »).
-
-Chaque valeur peut être surchargée par une variable d'environnement, ce qui
-permet par exemple de simuler une source indisponible en démonstration
-(HUBEAU_BASE_URL=https://url-invalide.example) sans modifier le code.
-"""
+Chaque valeur peut être surchargée par une variable d'environnement."""
 
 from __future__ import annotations
 
@@ -35,12 +26,8 @@ class Perimetre:
     def as_api_params(self) -> dict[str, str]:
         """Filtres envoyés à l'API.
 
-        PIÈGE observé à l'exploration (docs/01_source_donnees.md §4.4) :
-        Hub'Eau compare des date-heures. « date_max_prelevement=2026-06-30 »
-        est lu comme 2026-06-30T00:00:00, ce qui EXCLUT tous les prélèvements
-        du dernier jour (254 lignes perdues sur notre périmètre). Le format
-        avec espace annoncé par la doc (« 2026-06-30 23:59:59 ») est ignoré
-        silencieusement ; seul le format ISO avec « T » fonctionne.
+        La borne max doit être au format ISO avec « T » : « 2026-06-30 » exclut le
+        dernier jour et le format avec espace est ignoré (docs/01_source_donnees.md §4.4).
         """
         return {
             "code_departement": self.code_departement,

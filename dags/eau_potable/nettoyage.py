@@ -1,23 +1,4 @@
-"""Tâche « nettoyer » : zone brute → zone nettoyée (fichiers Parquet typés).
-
-Transformations (justifiées dans docs/02_pipeline.md §4) :
-  * normalisation des textes (espaces, chaînes vides → null) ;
-  * dates typées, traitées en heure locale (le suffixe « Z » est décoratif) ;
-  * interprétation du résultat texte en « statut_resultat » + valeur numérique,
-    car resultat_numerique vaut 0 pour « <seuil » ET pour les qualitatifs ;
-  * modèle en étoile (docs/03_modele_donnees.md) : mesures (faits) décrites par une station
-    et un paramètre (dimensions), plus les prélèvements (faits au grain prélèvement, qui
-    portent la conformité ARS) et la liaison prélèvement × réseau ;
-  * station reconstituée (l'API ne publie pas de code de point de surveillance) :
-    ouvrage (UDI du réseau, ou installation amont) × commune ;
-  * mise à l'écart (rejets) des lignes inexploitables, avec leur motif ;
-  * doublons de clé : copie exacte écartée (rejet « doublon_exact »), clé identique avec
-    des valeurs différentes écartée (rejet « doublon_conflictuel ») ET bloquante au contrôle ;
-  * écriture en Parquet avec un schéma explicite (SCHEMAS) : les types survivent au fichier.
-
-Les noms de colonnes de l'API sont conservés (déjà en snake_case, documentés par Hub'Eau) ;
-seules les colonnes dérivées reçoivent un nom propre au projet (docs/02_pipeline.md §4).
-"""
+"""Zone brute → zone nettoyée en Parquet typé (transformations : docs/02_pipeline.md §4)."""
 
 from __future__ import annotations
 
@@ -122,12 +103,7 @@ def _nombre(texte: str) -> float | None:
 def interpreter_resultat(
     alpha: str | None, numerique: float | None, type_parametre: str | None
 ) -> tuple[str, float | None, float | None]:
-    """Renvoie (statut_resultat, valeur_numerique, seuil).
-
-    * valeur_numerique n'est renseignée que lorsqu'elle a un sens (quantifié,
-      ou borne basse d'un dénombrement saturé « >300 ») ;
-    * seuil = limite de quantification « <0,020 » ou de comptage « >300 ».
-    """
+    """Renvoie (statut_resultat, valeur_numerique, seuil) à partir du résultat texte."""
     if type_parametre == "O":
         return "qualitatif", None, None
     if alpha is None or alpha.upper() == "N.M.":
@@ -149,12 +125,7 @@ def cle_analyse(ligne: dict) -> str:
 
 
 def identifier_station(ligne: dict, reseaux: list[dict]) -> dict | None:
-    """Station = point de prélèvement reconstitué : ouvrage × commune.
-
-    * prélèvement en installation amont (station de traitement, captage) : l'installation ;
-    * prélèvement sur le réseau : son unique UDI (vérifié : 914 prélèvements sur 914).
-    Renvoie None si la station ne peut pas être déterminée (réseau absent ou ambigu).
-    """
+    """Code station = installation amont ou UDI, × commune ; None si indéterminable."""
     commun = {c: ligne.get(c) for c in ("code_departement", "nom_departement", "code_commune",
                                         "nom_commune", "nom_uge", "nom_distributeur",
                                         "nom_moa")}

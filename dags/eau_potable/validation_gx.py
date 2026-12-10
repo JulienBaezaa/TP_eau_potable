@@ -1,15 +1,6 @@
-"""Contrôles par colonne de la zone nettoyée avec Great Expectations (GX Core 1.x).
+"""Contrôles par colonne des Parquet nettoyés avec Great Expectations.
 
-Appelé par la tâche « controler_qualite », entre « nettoyer » et « charger_sqlite » :
-chaque Parquet nettoyé est relu en DataFrame puis validé par une liste de règles (Expectations).
-
-Une règle GX = un contrôle du projet. Son « meta » porte le nom du contrôle et son niveau
-(critique / avertissement) ; qualite.py fusionne ces résultats avec les contrôles Python
-(volumes, cohérence entre fichiers) dans rapport_qualite.json.
-
-GX est importé dans les fonctions, pas en tête de module : il est lent à importer et le
-scheduler Airflow analyse régulièrement les fichiers du DAG.
-"""
+GX est importé dans les fonctions : il est lent à charger pour le scheduler."""
 
 from __future__ import annotations
 

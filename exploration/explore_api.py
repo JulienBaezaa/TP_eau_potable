@@ -1,22 +1,8 @@
-"""Exploration manuelle de l'API Hub'Eau « Qualité de l'eau potable » (jalon 1).
+"""Exploration et profilage de l'API Hub'Eau (résultats dans docs/01_source_donnees.md).
 
-Objectif : comprendre la source AVANT d'écrire le DAG. Le script
-  1. teste la disponibilité de l'endpoint et lit les métadonnées de pagination ;
-  2. sauvegarde un petit exemple de réponse brute dans data_sample/ ;
-  3. récupère l'intégralité du périmètre (pagination complète, avec retries) ;
-  4. profile les données : volumétrie, valeurs manquantes, unités, champs de
-     conformité, unicité des clés candidates, cohérence des dates ;
-  5. écrit les statistiques dans docs/exploration_stats.json.
-
-Les résultats sont commentés dans docs/01_source_donnees.md.
-
-Usage (depuis la racine du projet) :
-    python exploration/explore_api.py            # utilise le cache s'il existe
-    python exploration/explore_api.py --refresh  # force un nouveau téléchargement
-
-Le téléchargement complet (~70 000 lignes, ~100 Mo de JSON) est mis en cache
-dans exploration/.cache/ : ce dossier est exclu de Git (.gitignore).
-"""
+Usage :
+    python exploration/explore_api.py            # utilise le cache
+    python exploration/explore_api.py --refresh  # retélécharge"""
 
 from __future__ import annotations
 
@@ -51,11 +37,7 @@ log = logging.getLogger("exploration")
 
 # Accès HTTP
 def get_page(session: requests.Session, params: dict) -> requests.Response:
-    """GET avec délai maximal et retries exponentiels sur erreurs transitoires.
-
-    Les erreurs 4xx (hors 429) signalent une requête invalide : elles échouent
-    immédiatement, réessayer ne changerait rien.
-    """
+    """GET avec retries exponentiels ; une 4xx (hors 429) échoue tout de suite."""
     for tentative in range(1, SOURCE.max_retries + 1):
         try:
             resp = session.get(SOURCE.url, params=params, timeout=SOURCE.timeout_s)
@@ -184,7 +166,7 @@ def profiler(lignes: list[dict], meta: dict) -> dict:
     total = len(lignes)
     colonnes = sorted({c for l in lignes for c in l})
 
-    # --- Valeurs manquantes et cardinalité par colonne
+    # Valeurs manquantes et cardinalité par colonne
     profil_colonnes = {}
     for col in colonnes:
         valeurs = [l.get(col) for l in lignes]
@@ -196,7 +178,7 @@ def profiler(lignes: list[dict], meta: dict) -> dict:
             "types": sorted({type(v).__name__ for v in valeurs}),
         }
 
-    # --- Champs catégoriels : distribution complète
+    # Champs catégoriels : distribution complète
     categoriels = [
         "conformite_limites_bact_prelevement", "conformite_limites_pc_prelevement",
         "conformite_references_bact_prelevement", "conformite_references_pc_prelevement",
@@ -209,13 +191,13 @@ def profiler(lignes: list[dict], meta: dict) -> dict:
         Counter(str(l.get("conclusion_conformite_prelevement")) for l in lignes).most_common(10)
     )
 
-    # --- Unités
+    # Unités
     unites = Counter((l.get("code_unite"), l.get("libelle_unite")) for l in lignes)
     code_unite_multi_libelle = defaultdict(set)
     for (code, lib) in unites:
         code_unite_multi_libelle[code].add(lib)
 
-    # --- Résultats : numérique vs alphanumérique
+    # Résultats : numérique vs alphanumérique
     res_num_null = sum(l.get("resultat_numerique") is None for l in lignes)
     res_alpha_null = sum(est_vide(l.get("resultat_alphanumerique")) for l in lignes)
     inf_seuil = [l for l in lignes if str(l.get("resultat_alphanumerique") or "").startswith("<")]
@@ -237,7 +219,7 @@ def profiler(lignes: list[dict], meta: dict) -> dict:
         (l["resultat_alphanumerique"], l.get("resultat_numerique")) for l in inf_seuil
     ).most_common(5)
 
-    # --- Limites / références de qualité publiées
+    # Limites / références de qualité publiées
     avec_limite = sum(not est_vide(l.get("limite_qualite_parametre")) for l in lignes)
     avec_reference = sum(not est_vide(l.get("reference_qualite_parametre")) for l in lignes)
     exemples_limites = Counter(
@@ -245,7 +227,7 @@ def profiler(lignes: list[dict], meta: dict) -> dict:
         for l in lignes if not est_vide(l.get("limite_qualite_parametre"))
     ).most_common(8)
 
-    # --- Dates
+    # Dates
     dates = [l.get("date_prelevement") for l in lignes]
     dates_invalides = []
     dates_parsees = []
@@ -260,10 +242,10 @@ def profiler(lignes: list[dict], meta: dict) -> dict:
     ]
     par_mois = Counter(d.strftime("%Y-%m") for d in dates_parsees)
 
-    # --- Réseaux (champ imbriqué)
+    # Réseaux (champ imbriqué)
     nb_reseaux = Counter(len(l.get("reseaux") or []) for l in lignes)
 
-    # --- Grain et clés candidates
+    # Grain et clés candidates
     cles = [
         ("code_prelevement",),
         ("code_prelevement", "code_parametre"),
@@ -302,7 +284,7 @@ def profiler(lignes: list[dict], meta: dict) -> dict:
     for l in lignes:
         libelles_par_code[l.get("code_parametre")].add(l.get("libelle_parametre"))
 
-    # --- Paramètres mesurés à la fois sur le terrain (T) et au labo (L)
+    # Paramètres mesurés à la fois sur le terrain (T) et au labo (L)
     lieux_par_prel_param = defaultdict(set)
     for l in lignes:
         lieux_par_prel_param[(l["code_prelevement"], l["code_parametre"])].add(
@@ -312,12 +294,12 @@ def profiler(lignes: list[dict], meta: dict) -> dict:
         for (_, p), lieux in lieux_par_prel_param.items() if len(lieux) > 1
     )
 
-    # --- reference_analyse vide ⇔ analyse terrain ? (affirmé par la doc)
+    # reference_analyse vide ⇔ analyse terrain ? (affirmé par la doc)
     ref_vide_par_lieu = Counter(
         (l["code_lieu_analyse"], est_vide(l.get("reference_analyse"))) for l in lignes
     )
 
-    # --- Conformité au grain PRÉLÈVEMENT (et non ligne) : 1 vote par prélèvement
+    # Conformité au grain prélèvement (et non ligne) : 1 vote par prélèvement
     conf_prel = {}
     for l in lignes:
         conf_prel[l["code_prelevement"]] = (
@@ -333,7 +315,7 @@ def profiler(lignes: list[dict], meta: dict) -> dict:
     }
     prel_non_conforme_limites = sum("N" in v[:2] for v in conf_prel.values())
 
-    # --- Résultats numériques absents : que contient le texte ?
+    # Résultats numériques absents : que contient le texte ?
     exemples_num_null = Counter(
         (l["libelle_parametre"], l.get("resultat_alphanumerique"))
         for l in lignes if l.get("resultat_numerique") is None
