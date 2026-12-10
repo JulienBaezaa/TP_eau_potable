@@ -5,7 +5,8 @@ le paquet eau_potable/ (testable sans Airflow). Seuls des chemins de lots et
 des compteurs transitent par XCom, jamais les données elles-mêmes.
 
     verifier_source → extraire_brut → nettoyer → controler_qualite
-        → charger_sqlite → construire_agregats → auditer_execution
+        → charger_sqlite → construire_agregats → publier_synthese
+        → valider_resultats → auditer_execution
 
 auditer_execution s'exécute dans tous les cas (trigger_rule all_done) : elle
 écrit la ligne run_audit, puis échoue si une tâche amont a échoué.
@@ -20,7 +21,7 @@ import pendulum
 from airflow.sdk import Param, dag, get_current_context, task
 from airflow.sdk.exceptions import AirflowFailException
 
-from eau_potable import agregats, audit, chargement, extraction, nettoyage, qualite
+from eau_potable import agregats, audit, chargement, extraction, nettoyage, qualite, synthese
 from eau_potable.config import PERIMETRE, valider_perimetre
 from eau_potable.hubeau_client import RequeteInvalide
 
@@ -36,7 +37,7 @@ DEFAULT_ARGS = {
 }
 TACHES_METIER = [
     "verifier_source", "extraire_brut", "nettoyer", "controler_qualite",
-    "charger_sqlite", "construire_agregats",
+    "charger_sqlite", "construire_agregats", "publier_synthese", "valider_resultats",
 ]
 
 
@@ -106,6 +107,17 @@ def qualite_eau_potable():
     def construire_agregats(volumes: dict) -> dict:
         return agregats.construire_agregats()
 
+    @task
+    def publier_synthese(volumes_agregats: dict) -> str:
+        return synthese.publier_synthese(get_current_context()["run_id"])
+
+    @task(retries=0)  # requête de validation : un résultat incohérent ne se corrige pas seul
+    def valider_resultats(dossier_export: str) -> dict:
+        try:
+            return synthese.valider_resultats(dossier_export)
+        except synthese.ResultatsIncoherents as exc:
+            raise AirflowFailException(str(exc)) from exc
+
     @task(retries=0, trigger_rule="all_done")
     def auditer_execution() -> None:
         ctx = get_current_context()
@@ -118,7 +130,8 @@ def qualite_eau_potable():
 
     brut = extraire_brut(verifier_source())
     valide = controler_qualite(nettoyer(brut))
-    construire_agregats(charger_sqlite(valide)) >> auditer_execution()
+    export = publier_synthese(construire_agregats(charger_sqlite(valide)))
+    valider_resultats(export) >> auditer_execution()
 
 
 qualite_eau_potable()

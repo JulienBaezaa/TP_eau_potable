@@ -15,15 +15,16 @@ flowchart LR
     C --> D[controler_qualite]
     D --> E[charger_sqlite]
     E --> F[construire_agregats]
-    F --> G[auditer_execution<br/>trigger_rule = all_done]
+    F --> H[publier_synthese]
+    H --> I[valider_resultats]
+    I --> G[auditer_execution<br/>trigger_rule = all_done]
     B -. pages JSON .-> RAW[(data/raw)]
     C -. Parquet .-> CLEAN[(data/clean)]
     E -. tables .-> DB[(data/eau_potable.db)]
+    H -. JSON + CSV .-> EXP[(data/exports)]
     G -. run_audit .-> DB
 ```
 
-La partie 4 ajoutera la publication de l'export de synthèse et la requête de validation
-entre `construire_agregats` et `auditer_execution`.
 
 | | |
 |---|---|
@@ -48,6 +49,8 @@ des DAG par `dags/.airflowignore`.
 | `controler_qualite` | `qualite.controler_lot` + `validation_gx` | lot nettoyé → `rapport_qualite.json` (Python + Great Expectations) | un contrôle **critique** échoue (§5) | 0 (déterministe) |
 | `charger_sqlite` | `chargement.charger_lot` | lot validé → étoile SQLite (dimensions upsert, faits de la fenêtre remplacés) + `chargement.json` | lot non accepté, volumes en base ≠ lot, erreur SQL (rollback) | 2 |
 | `construire_agregats` | `agregats.construire_agregats` | base → `agg_qualite_commune`, `agg_parametres` | erreur SQL (rollback), table agrégée vide | 2 |
+| `publier_synthese` | `synthese.publier_synthese` | base → `data/exports/<lot>/synthese.json` + `synthese_communes.csv` | erreur SQL ou d'écriture | 2 |
+| `valider_resultats` | `synthese.valider_resultats` | base + export → résumé dans le log + `validation.json` | fenêtre vide, export ≠ base, agrégats ≠ détail, taux hors [0, 100] (§7) | 0 (déterministe) |
 | `auditer_execution` | `audit.enregistrer_audit` | états des tâches + fichiers du lot → `run_audit` | une tâche amont a échoué (après avoir écrit l'audit) | 0 |
 
 `<lot>` vaut `<département>_<date_min>_<date_max>/<run_id>` : chaque exécution a son propre
@@ -130,11 +133,33 @@ leurs mesures, réseaux et rejets, puis insère le lot (upsert sur la clé prima
 
 Le modèle de données est décrit dans [03_modele_donnees.md](03_modele_donnees.md).
 
-## 7. Agrégats et audit
+## 7. Agrégats, export de synthèse, validation et audit
 
 `construire_agregats` exécute dans une transaction les fichiers `dags/eau_potable/sql/agregats/*.sql`
 (ordre alphabétique) ; chacun reconstruit une table `agg_*`. Ajouter un agrégat revient à ajouter
 un fichier SQL, sans toucher au DAG.
+
+`publier_synthese` écrit l'**export de synthèse** dans `data/exports/<lot>/` :
+
+* `synthese.json` : les 7 indicateurs obligatoires (I1 à I7) et les 2 questions choisies (A, B),
+  calculés sur la fenêtre du périmètre. Chaque indicateur porte sa question, sa définition, son
+  **dénominateur** et ses **limites** ;
+* `synthese_communes.csv` (séparateur `;`, ouvrable dans un tableur) : une ligne par commune,
+  triée par nombre de contrôles (prélèvements), avec analyses et non-conformités.
+
+`valider_resultats` est la **requête de validation finale**. Elle relit la base et l'export, affiche
+un tableau dans le log, écrit `validation.json` et **échoue** si l'un des contrôles échoue :
+
+| Contrôle | Règle |
+|---|---|
+| `analyses_fenetre_non_vide`, `prelevements_fenetre_non_vide` | la fenêtre contient des données |
+| `export_i1_analyses = base`, `export_i1_prelevements = base` | l'export correspond à la base finale |
+| `export_csv_communes = i2`, `export_csv_somme_prelevements`, `export_i6_somme_prelevements` | les vues de l'export (communes, mois) retombent sur le total |
+| `agg_communes_analyses = detail`, `agg_parametres_analyses = detail`, `agg_communes_prelevements = detail`, `agg_mois_prelevements = detail` | les tables `agg_*` retombent sur les tables de faits (département) |
+| `agg_taux_hors_0_100` | aucun taux de conformité hors de [0, 100] |
+
+Résultat sur le périmètre 35 : 12 contrôles OK, 69 182 analyses, 1 023 prélèvements, 312 communes,
+commune la plus contrôlée : Rennes (36 prélèvements).
 
 `auditer_execution` tourne **même si une tâche amont échoue** (`trigger_rule = all_done`). Elle lit
 l'état de chaque tâche (`ti.get_task_states`) et les fichiers du lot, écrit une ligne `run_audit`,
@@ -144,7 +169,7 @@ puis échoue si l'exécution a échoué : le DAG reste rouge et le motif est dan
 
 | Scénario | Manipulation | Résultat observé |
 |---|---|---|
-| Nominal | exécution planifiée | 7 tâches vertes ; 69 182 lignes extraites = transformées = chargées |
+| Nominal | exécution planifiée | toutes les tâches vertes ; 69 182 lignes extraites = transformées = chargées |
 | Relance identique | `airflow dags trigger …` sans changer la configuration | succès, toujours 69 182 analyses (aucun doublon) |
 | Qualité invalide | `EAU_TAUX_REJET_MAX_PCT=-1 docker compose up -d --force-recreate` | `controler_qualite` en échec (`taux_rejet_pct`), `charger_sqlite` jamais exécuté, base inchangée |
 | Source indisponible | `HUBEAU_BASE_URL=https://url-invalide.example HUBEAU_MAX_RETRIES=2 HUBEAU_BACKOFF_S=2 docker compose up -d --force-recreate` | 3 tentatives Airflow × 2 tentatives HTTP visibles dans les logs, puis échec de `verifier_source` |

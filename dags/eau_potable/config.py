@@ -91,7 +91,7 @@ HTTP_RETRYABLE = {429, 500, 502, 503, 504}
 
 @dataclass(frozen=True)
 class Stockage:
-    """Emplacements des trois zones du pipeline (brute, nettoyée, base finale)."""
+    """Emplacements des zones du pipeline (brute, nettoyée, base finale, exports)."""
 
     data_dir: Path
 
@@ -106,6 +106,10 @@ class Stockage:
     @property
     def base_sqlite(self) -> Path:
         return self.data_dir / "eau_potable.db"
+
+    @property
+    def zone_exports(self) -> Path:
+        return self.data_dir / "exports"
 
 
 # Racine du projet en local ; /opt/airflow dans le conteneur (dags/ y est monté).

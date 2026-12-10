@@ -18,7 +18,7 @@ distribuée (API Hub'Eau), les fiabilise et produit des indicateurs territoriaux
 | 2. Cahier des charges du pipeline (DAG) | ✅ fait | [docs/02_pipeline.md](docs/02_pipeline.md) |
 | 3. Modèle de données (étoile : `fact_mesure`, `dim_station`, `dim_parametre` + `fact_prelevement`) | ✅ fait | [docs/03_modele_donnees.md](docs/03_modele_donnees.md) |
 | Réponses aux questions Q1 à Q22 | ✅ fait | [notebooks/reponses_questions.ipynb](notebooks/reponses_questions.ipynb) |
-| 4. Indicateurs métier | à faire | — |
+| 4. Indicateurs métier (export de synthèse + requête de validation) | ✅ fait | [docs/02_pipeline.md §7](docs/02_pipeline.md#7-agrégats-export-de-synthèse-validation-et-audit), [notebook](notebooks/reponses_questions.ipynb) |
 
 ## Arborescence
 
@@ -36,9 +36,10 @@ distribuée (API Hub'Eau), les fiabilise et produit des indicateurs territoriaux
 │       ├── validation_gx.py     # contrôles par colonne avec Great Expectations
 │       ├── chargement.py        # zone nettoyée → SQLite (idempotent)
 │       ├── agregats.py          # tables agg_* depuis sql/agregats/
+│       ├── synthese.py          # export de synthèse + requête de validation finale
 │       ├── audit.py             # table run_audit (aussi en cas d'échec)
 │       └── sql/                 # schema.sql + agregats/*.sql
-├── data/                        # raw/ (JSON), clean/ (Parquet), eau_potable.db (hors Git)
+├── data/                        # raw/ (JSON), clean/ (Parquet), eau_potable.db, exports/ (hors Git)
 ├── notebooks/
 │   └── reponses_questions.ipynb # réponses Q1 à Q22, requêtes sur la base
 ├── tests/                       # pytest, sans Airflow
@@ -61,7 +62,9 @@ docker compose up -d            # premier lancement : téléchargement de l'imag
 open http://localhost:8080      # DAG « qualite_eau_potable », bouton ▶
 ```
 
-La base est produite dans `data/eau_potable.db`. Détails : [docs/02_pipeline.md](docs/02_pipeline.md).
+La base est produite dans `data/eau_potable.db`, l'export de synthèse dans
+`data/exports/<département>_<date_min>_<date_max>/<run_id>/` (`synthese.json`,
+`synthese_communes.csv`, `validation.json`). Détails : [docs/02_pipeline.md](docs/02_pipeline.md).
 
 Tests du code des tâches (sans Airflow) :
 
