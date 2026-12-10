@@ -75,6 +75,16 @@ def evaluer(resume: dict, seuils: SeuilsQualite = SEUILS) -> list[Controle]:
                  resume["nb_prelevements_attributs_incoherents"] == 0,
                  resume["nb_prelevements_attributs_incoherents"],
                  "0 prélèvement aux attributs divergents"),
+        # Dimensions : la dernière version connue est retenue ; un changement (UGE, exploitant,
+        # libellé…) est plausible dans le temps, donc signalé sans bloquer.
+        Controle("attributs_station_stables", AVERTISSEMENT,
+                 resume.get("nb_stations_attributs_variables", 0) == 0,
+                 resume.get("nb_stations_attributs_variables", 0),
+                 "0 station aux attributs variables (hors nom de l'UDI)"),
+        Controle("attributs_parametre_stables", AVERTISSEMENT,
+                 resume.get("nb_parametres_attributs_variables", 0) == 0,
+                 resume.get("nb_parametres_attributs_variables", 0),
+                 "0 paramètre aux attributs variables"),
     ]
 
 

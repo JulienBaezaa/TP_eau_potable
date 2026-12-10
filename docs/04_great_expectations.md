@@ -20,7 +20,7 @@ bronze ──nettoyer──▶ silver ──[controler_qualite : Python + GX]─
 | **Data Context** éphémère | `get_context(mode="ephemeral")`, en mémoire |
 | **`pandas_default.read_dataframe`** | Parquet relu → **Batch** |
 | **Expectation** | 1 règle déclarative = 1 contrôle |
-| **Expectation Suite** | 1 par fichier : `analyses`, `prelevements` |
+| **Expectation Suite** | 1 par fichier : `mesures`, `prelevements`, `stations`, `parametres` |
 | **`batch.validate(suite)`** | Exécute les règles → résultats |
 | **`mostly`** | Tolérance : seuil en % → `1 − seuil/100` |
 | **`meta`** | Nom du contrôle et niveau (critique / avertissement) |
@@ -37,6 +37,7 @@ bronze ──nettoyer──▶ silver ──[controler_qualite : Python + GX]─
 | | `doublons_conflictuels`, `doublons_exacts` |
 | `non_vide_<colonne>` (not null) | `taux_rejet_pct` |
 | `domaine_*` (in set) | `attributs_prelevement_constants` |
+| `unicite_code_station`, `unicite_code_parametre` | `attributs_station_stables`, `attributs_parametre_stables` |
 | `format_mois` (regex) | |
 | `taux_resultat_non_interprete_pct` (`mostly=0.995`) | |
 | `taux_non_mesure_pct` → **avertissement** (`mostly=0.99`) | |

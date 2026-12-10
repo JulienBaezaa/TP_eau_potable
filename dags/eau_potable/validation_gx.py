@@ -17,16 +17,16 @@ import os
 from pathlib import Path
 
 from eau_potable.config import SEUILS, SeuilsQualite
-from eau_potable.nettoyage import FICHIERS, STATUTS
+from eau_potable.nettoyage import FICHIERS, STATUTS, TYPES_STATION
 
 OUTIL = "great_expectations"
 CRITIQUE, AVERTISSEMENT = "critique", "avertissement"
 
 # --- Référentiel des règles ------------------------------------------------------------
 
-COLONNES_OBLIGATOIRES_ANALYSE = (
-    "cle_analyse", "code_prelevement", "code_parametre", "code_lieu_analyse",
-    "code_commune", "code_unite",
+COLONNES_OBLIGATOIRES_MESURE = (
+    "cle_analyse", "code_prelevement", "code_station", "code_parametre", "code_lieu_analyse",
+    "code_unite", "date_jour",
 )
 COLONNES_CONFORMITE = {  # nom court du contrôle → colonne de prelevements
     "limites_bact": "conformite_limites_bact_prelevement",
@@ -52,7 +52,7 @@ def _mostly(taux_max_pct: float) -> float:
     return 1 - taux_max_pct / 100
 
 
-def _regles_analyses(seuils: SeuilsQualite) -> list:
+def _regles_mesures(seuils: SeuilsQualite) -> list:
     from great_expectations import expectations as gxe
 
     return [
@@ -60,10 +60,7 @@ def _regles_analyses(seuils: SeuilsQualite) -> list:
         gxe.ExpectColumnValuesToBeUnique(column="cle_analyse",
                                          meta=_meta("unicite_cle_analyse")),
         *(gxe.ExpectColumnValuesToNotBeNull(column=colonne, meta=_meta(f"non_vide_{colonne}"))
-          for colonne in COLONNES_OBLIGATOIRES_ANALYSE),
-        gxe.ExpectColumnValuesToBeInSet(column="code_type_parametre",
-                                        value_set=VALEURS_TYPE_PARAMETRE,
-                                        meta=_meta("domaine_type_parametre")),
+          for colonne in COLONNES_OBLIGATOIRES_MESURE),
         gxe.ExpectColumnValuesToBeInSet(column="code_lieu_analyse",
                                         value_set=VALEURS_LIEU_ANALYSE,
                                         meta=_meta("domaine_lieu_analyse")),
@@ -88,6 +85,8 @@ def _regles_prelevements() -> list:
                                          meta=_meta("unicite_code_prelevement")),
         gxe.ExpectColumnValuesToNotBeNull(column="date_prelevement",
                                           meta=_meta("non_vide_date_prelevement")),
+        gxe.ExpectColumnValuesToNotBeNull(column="code_station",
+                                          meta=_meta("prelevement_non_vide_code_station")),
         gxe.ExpectColumnValuesToMatchRegex(column="mois", regex=FORMAT_MOIS,
                                            meta=_meta("format_mois")),
         *(gxe.ExpectColumnValuesToBeInSet(column=colonne, value_set=VALEURS_CONFORMITE,
@@ -96,11 +95,38 @@ def _regles_prelevements() -> list:
     ]
 
 
+def _regles_stations() -> list:
+    from great_expectations import expectations as gxe
+
+    return [
+        gxe.ExpectColumnValuesToBeUnique(column="code_station",
+                                         meta=_meta("unicite_code_station")),
+        gxe.ExpectColumnValuesToNotBeNull(column="code_commune",
+                                          meta=_meta("station_non_vide_code_commune")),
+        gxe.ExpectColumnValuesToBeInSet(column="type_station", value_set=list(TYPES_STATION),
+                                        meta=_meta("domaine_type_station")),
+    ]
+
+
+def _regles_parametres() -> list:
+    from great_expectations import expectations as gxe
+
+    return [
+        gxe.ExpectColumnValuesToBeUnique(column="code_parametre",
+                                         meta=_meta("unicite_code_parametre")),
+        gxe.ExpectColumnValuesToBeInSet(column="code_type_parametre",
+                                        value_set=VALEURS_TYPE_PARAMETRE,
+                                        meta=_meta("domaine_type_parametre")),
+    ]
+
+
 def construire_regles(seuils: SeuilsQualite = SEUILS) -> dict[str, list]:
     """Règles GX par jeu de la zone nettoyée (clés de FICHIERS)."""
     return {
-        "analyses": _regles_analyses(seuils),
+        "mesures": _regles_mesures(seuils),
         "prelevements": _regles_prelevements(),
+        "stations": _regles_stations(),
+        "parametres": _regles_parametres(),
     }
 
 

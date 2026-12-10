@@ -16,7 +16,7 @@ distribuée (API Hub'Eau), les fiabilise et produit des indicateurs territoriaux
 |---|---|---|
 | 1. Source de données (exploration) | ✅ fait | [docs/01_source_donnees.md](docs/01_source_donnees.md) |
 | 2. Cahier des charges du pipeline (DAG) | ✅ fait | [docs/02_pipeline.md](docs/02_pipeline.md) |
-| 3. Modèle de données | ✅ fait | [docs/03_modele_donnees.md](docs/03_modele_donnees.md) |
+| 3. Modèle de données (étoile : `fact_mesure`, `dim_station`, `dim_parametre` + `fact_prelevement`) | ✅ fait | [docs/03_modele_donnees.md](docs/03_modele_donnees.md) |
 | Réponses aux questions Q1 à Q22 | ✅ fait | [notebooks/reponses_questions.ipynb](notebooks/reponses_questions.ipynb) |
 | 4. Indicateurs métier | à faire | — |
 

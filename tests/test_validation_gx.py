@@ -18,12 +18,12 @@ def preparer_lot(tmp_path, lignes, perimetre, source) -> Path:
     return Path(nettoyer_lot(brut, perimetre, tmp_path / "raw", tmp_path / "clean"))
 
 
-def modifier_analyses(dossier: Path, colonne: str, valeur) -> None:
-    """Altère la 1re analyse du Parquet nettoyé (simule un défaut que GX doit détecter)."""
-    chemin = dossier / "analyses.parquet"
+def modifier_jeu(dossier: Path, jeu: str, colonne: str, valeur) -> None:
+    """Altère la 1re ligne d'un Parquet nettoyé (simule un défaut que GX doit détecter)."""
+    chemin = dossier / f"{jeu}.parquet"
     lignes = lire_jeu(chemin)
     lignes[0][colonne] = valeur
-    ecrire_jeu(chemin, "analyses", lignes)
+    ecrire_jeu(chemin, jeu, lignes)
 
 
 def test_lot_valide_rapport_fusionne(tmp_path, lignes, perimetre, source):
@@ -36,7 +36,7 @@ def test_lot_valide_rapport_fusionne(tmp_path, lignes, perimetre, source):
 
 def test_domaine_hors_liste_detecte_par_gx(tmp_path, lignes, perimetre, source):
     dossier = preparer_lot(tmp_path, lignes, perimetre, source)
-    modifier_analyses(dossier, "code_type_parametre", "X")
+    modifier_jeu(dossier, "parametres", "code_type_parametre", "X")
     domaine = next(c for c in valider_zone_nettoyee(dossier)
                    if c["nom"] == "domaine_type_parametre")
     assert not domaine["ok"]
@@ -45,7 +45,7 @@ def test_domaine_hors_liste_detecte_par_gx(tmp_path, lignes, perimetre, source):
 
 def test_champ_obligatoire_vide_detecte_par_gx(tmp_path, lignes, perimetre, source):
     dossier = preparer_lot(tmp_path, lignes, perimetre, source)
-    modifier_analyses(dossier, "code_unite", None)
+    modifier_jeu(dossier, "mesures", "code_unite", None)
     with pytest.raises(ControleQualiteEchoue, match="non_vide_code_unite"):
         controler_lot(str(dossier))
 

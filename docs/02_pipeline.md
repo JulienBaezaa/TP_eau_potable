@@ -46,7 +46,7 @@ des DAG par `dags/.airflowignore`.
 | `extraire_brut` | `extraction.extraire_brut` | API → `data/raw/<lot>/page_NNNN.json` + `manifest.json` | 4xx, 5xx persistants, `count` qui change entre pages, `Σ lignes ≠ count` | 2 |
 | `nettoyer` | `nettoyage.nettoyer_lot` | lot brut → `data/clean/<lot>/*.parquet` + `resume.json` | lot brut illisible | 0 (déterministe) |
 | `controler_qualite` | `qualite.controler_lot` + `validation_gx` | lot nettoyé → `rapport_qualite.json` (Python + Great Expectations) | un contrôle **critique** échoue (§5) | 0 (déterministe) |
-| `charger_sqlite` | `chargement.charger_lot` | lot validé → base SQLite + `chargement.json` | lot non accepté, volumes en base ≠ lot, erreur SQL (rollback) | 2 |
+| `charger_sqlite` | `chargement.charger_lot` | lot validé → étoile SQLite (dimensions upsert, faits de la fenêtre remplacés) + `chargement.json` | lot non accepté, volumes en base ≠ lot, erreur SQL (rollback) | 2 |
 | `construire_agregats` | `agregats.construire_agregats` | base → `agg_qualite_commune`, `agg_parametres` | erreur SQL (rollback), table agrégée vide | 2 |
 | `auditer_execution` | `audit.enregistrer_audit` | états des tâches + fichiers du lot → `run_audit` | une tâche amont a échoué (après avoir écrit l'audit) | 0 |
 
@@ -76,7 +76,9 @@ dossier, ce qui garde l'historique et permet de rejouer une étape sur un lot do
 | `statut_resultat` ∈ {`quantifie`, `inferieur_seuil`, `superieur_seuil`, `qualitatif`, `non_mesure`, `inconnu`} | `resultat_numerique = 0` veut dire « < seuil » dans 63,7 % des lignes |
 | `valeur_numerique` (NULL si sans objet) et `seuil` | Seule valeur agrégeable ; « <0,020 » donne `seuil = 0.02` et pas de valeur |
 | `cle_analyse` = SHA-1 de `code_prelevement|code_parametre|code_lieu_analyse|code_commune` | Clé technique issue de Q2 |
-| Découpage en trois jeux : analyses, prélèvements, prélèvement × réseau | Trois grains distincts ; `reseaux` est N-N et ne doit pas multiplier les analyses |
+| Découpage en étoile : `mesures` (faits), `stations` et `parametres` (dimensions), `prelevements` (faits au grain prélèvement), `prelevement_reseau` | Chaque information à son grain ; `reseaux` est N-N et ne doit pas multiplier les mesures ([03_modele_donnees.md](03_modele_donnees.md)) |
+| Station reconstituée : UDI (ou installation amont) × commune ; prélèvement réseau sans UDI unique → rejet `station_indeterminee` | L'API ne publie pas de code de point de surveillance |
+| Dimensions : dernière version connue d'un membre (par date de prélèvement) | Un exploitant ou un libellé peut changer dans la fenêtre (SCD de type 1) |
 | Lignes inexploitables → `rejets.parquet` avec un motif et la ligne brute en JSON | Champ obligatoire vide, date invalide ou hors fenêtre, autre département |
 | Doublon de `cle_analyse` : 1re occurrence gardée, les suivantes → `rejets.parquet` (`doublon_exact` ou `doublon_conflictuel`) | Une copie exacte (pagination qui relit une ligne) ne fait rien perdre ; deux valeurs différentes pour la même clé ne permettent pas de choisir : le contrôle `doublons_conflictuels` bloque le lot |
 | Écriture en **Parquet** (zstd) avec un schéma explicite (`nettoyage.SCHEMAS`) | Les types survivent au fichier : réels en `float64`, `date_prelevement` en `timestamp`, `date_jour` en `date`, textes nuls = `null` et non chaîne vide. 5 fois plus léger que le CSV (2,2 Mo contre 11 Mo) |
@@ -98,14 +100,16 @@ Great Expectations est détaillée dans [04_great_expectations.md](04_great_expe
 | `doublons_conflictuels` | Python | critique | 0 clé d'analyse portée par deux lignes aux valeurs différentes |
 | `doublons_exacts` | Python | avertissement | 0 copie exacte (sinon la pagination a relu des lignes) |
 | `attributs_prelevement_constants` | Python | critique | date, commune et conformité identiques sur toutes les lignes d'un prélèvement |
+| `attributs_station_stables` / `attributs_parametre_stables` | Python | avertissement | aucun membre de dimension dont les attributs changent dans la fenêtre (hors nom d'UDI) |
 | `lot_non_vide` | GX | critique | au moins 1 analyse |
 | `unicite_cle_analyse` | GX | critique | 0 doublon de `cle_analyse` |
 | `non_vide_<colonne>` | GX | critique | clé, unité, codes et date de prélèvement non vides |
-| `domaine_type_parametre` / `domaine_lieu_analyse` | GX | critique | {N, O} / {T, L} |
+| `domaine_type_parametre` / `domaine_lieu_analyse` / `domaine_type_station` | GX | critique | {N, O} / {T, L} / {reseau, installation} |
 | `domaine_statut_resultat` | GX | critique | une des 6 valeurs de `statut_resultat` |
 | `taux_resultat_non_interprete_pct` | GX | critique | ≤ 0,5 % de `inconnu` (`mostly = 0.995`) |
 | `taux_non_mesure_pct` | GX | avertissement | ≤ 1 % de « N.M. » (`mostly = 0.99`) |
 | `unicite_code_prelevement` / `format_mois` | GX | critique | grain et format de `prelevements.parquet` |
+| `unicite_code_station` / `unicite_code_parametre` | GX | critique | une ligne par membre de dimension |
 | `domaine_conformite_<type>` | GX | critique | valeurs dans {C, N, D, S, vide}, pour chacune des 4 colonnes |
 
 Un contrôle critique en échec arrête le DAG **avant** le chargement : la base garde son état
@@ -115,8 +119,9 @@ statut qualité et les contrôles en échec.
 ## 6. Chargement idempotent
 
 Le chargement **remplace atomiquement la fenêtre**. Dans une seule transaction SQLite, il
-supprime les prélèvements du département et de la fenêtre, avec leurs analyses, réseaux et rejets,
-puis insère le lot (upsert sur la clé primaire). Conséquences :
+met à jour les dimensions `dim_station` et `dim_parametre` (upsert, jamais de suppression : elles
+sont partagées entre fenêtres), supprime les prélèvements du département et de la fenêtre, avec
+leurs mesures, réseaux et rejets, puis insère le lot (upsert sur la clé primaire). Conséquences :
 
 * relancer le DAG donne exactement le même contenu (vérifié : 2 chargements = 69 182 analyses) ;
 * les corrections de l'ARS remplacent les anciennes valeurs, et les lignes supprimées à la source disparaissent ;

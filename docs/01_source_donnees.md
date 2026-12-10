@@ -446,7 +446,7 @@ identifie une analyse de laboratoire entière, pas un paramètre.
 3. La clé n'identifie pas une **version** : si l'ARS corrige un résultat, la même clé revient
    avec une autre valeur. Le chargement devra donc **remplacer** (upsert) et non ajouter.
 
-En conséquence, la clé technique de `fact_analyses_eau` sera un hash de ces 4 champs, et
+En conséquence, la clé technique de `fact_mesure` sera un hash de ces 4 champs, et
 **l'unicité sera contrôlée par une règle de qualité critique** (partie 2) au lieu d'être supposée.
 
 ### Q3. Comment l'API indique-t-elle qu'une page suivante existe ?

@@ -7,13 +7,15 @@
 DROP TABLE IF EXISTS agg_qualite_commune;
 CREATE TABLE agg_qualite_commune AS
 WITH periodes AS (
-    SELECT code_prelevement, 'mois' AS type_periode, mois AS periode FROM prelevements
+    SELECT code_prelevement, 'mois' AS type_periode, mois AS periode FROM fact_prelevement
     UNION ALL
-    SELECT code_prelevement, 'total', 'total' FROM prelevements
+    SELECT code_prelevement, 'total', 'total' FROM fact_prelevement
 ),
-prel AS (
-    SELECT pe.type_periode, pe.periode, p.*
-    FROM periodes pe JOIN prelevements p USING (code_prelevement)
+prel AS (  -- conformité au grain prélèvement, territoire porté par la station
+    SELECT pe.type_periode, pe.periode, s.code_departement, s.code_commune, s.nom_commune, p.*
+    FROM periodes pe
+    JOIN fact_prelevement p USING (code_prelevement)
+    JOIN dim_station s USING (code_station)
 ),
 conformite AS (
     SELECT
@@ -41,7 +43,7 @@ analyses AS (
         SUM(a.statut_resultat = 'quantifie') AS nb_resultats_quantifies,
         SUM(a.statut_resultat = 'inferieur_seuil') AS nb_resultats_inferieurs_seuil,
         SUM(a.statut_resultat = 'non_mesure') AS nb_resultats_non_mesures
-    FROM prel p JOIN fact_analyses_eau a USING (code_prelevement)
+    FROM prel p JOIN fact_mesure a USING (code_prelevement)
     GROUP BY p.code_departement, p.code_commune, p.type_periode, p.periode
 )
 SELECT

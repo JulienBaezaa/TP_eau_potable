@@ -7,14 +7,17 @@
 DROP TABLE IF EXISTS agg_parametres;
 CREATE TABLE agg_parametres AS
 WITH periodes AS (
-    SELECT code_prelevement, 'mois' AS type_periode, mois AS periode FROM prelevements
+    SELECT code_prelevement, 'mois' AS type_periode, mois AS periode FROM fact_prelevement
     UNION ALL
-    SELECT code_prelevement, 'total', 'total' FROM prelevements
+    SELECT code_prelevement, 'total', 'total' FROM fact_prelevement
 ),
-analyses AS (
-    SELECT pe.type_periode, pe.periode, p.code_departement, p.code_commune, a.*
-    FROM fact_analyses_eau a
-    JOIN prelevements p USING (code_prelevement)
+analyses AS (  -- l'étoile : mesure + station (territoire) + paramètre (description)
+    SELECT pe.type_periode, pe.periode, s.code_departement, s.code_commune,
+           d.libelle_parametre, d.code_type_parametre, d.limite_qualite_parametre,
+           d.reference_qualite_parametre, m.*
+    FROM fact_mesure m
+    JOIN dim_station s USING (code_station)
+    JOIN dim_parametre d USING (code_parametre)
     JOIN periodes pe USING (code_prelevement)
 ),
 communes_periode AS (

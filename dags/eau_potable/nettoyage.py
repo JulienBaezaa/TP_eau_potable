@@ -5,7 +5,11 @@ Transformations (justifiées dans docs/02_pipeline.md §4) :
   * dates typées, traitées en heure locale (le suffixe « Z » est décoratif) ;
   * interprétation du résultat texte en « statut_resultat » + valeur numérique,
     car resultat_numerique vaut 0 pour « <seuil » ET pour les qualitatifs ;
-  * découpage aux trois grains : analyse, prélèvement, prélèvement × réseau ;
+  * modèle en étoile (docs/03_modele_donnees.md) : mesures (faits) décrites par une station
+    et un paramètre (dimensions), plus les prélèvements (faits au grain prélèvement, qui
+    portent la conformité ARS) et la liaison prélèvement × réseau ;
+  * station reconstituée (l'API ne publie pas de code de point de surveillance) :
+    ouvrage (UDI du réseau, ou installation amont) × commune ;
   * mise à l'écart (rejets) des lignes inexploitables, avec leur motif ;
   * doublons de clé : copie exacte écartée (rejet « doublon_exact »), clé identique avec
     des valeurs différentes écartée (rejet « doublon_conflictuel ») ET bloquante au contrôle ;
@@ -36,25 +40,40 @@ log = logging.getLogger(__name__)
 CHAMPS_CLE = ("code_prelevement", "code_parametre", "code_lieu_analyse", "code_commune")
 CHAMPS_OBLIGATOIRES = CHAMPS_CLE + ("date_prelevement", "code_unite")
 
-CHAMPS_PRELEVEMENT = (
-    "code_prelevement", "code_departement", "nom_departement", "code_commune",
-    "nom_commune", "nom_uge", "nom_distributeur", "nom_moa",
-    "code_installation_amont", "nom_installation_amont",
+CHAMPS_CONFORMITE = (
     "conformite_limites_bact_prelevement", "conformite_limites_pc_prelevement",
     "conformite_references_bact_prelevement", "conformite_references_pc_prelevement",
     "conclusion_conformite_prelevement",
 )
-CHAMPS_ANALYSE = (
-    "code_prelevement", "code_parametre", "code_parametre_se", "code_parametre_cas",
-    "libelle_parametre", "code_type_parametre", "code_lieu_analyse", "code_commune",
-    "reference_analyse", "resultat_alphanumerique", "resultat_numerique",
-    "code_unite", "libelle_unite", "limite_qualite_parametre",
-    "reference_qualite_parametre",
+# Champs de la source au grain prélèvement : identiques sur toutes les lignes d'un prélèvement.
+CHAMPS_PRELEVEMENT = (
+    "code_prelevement", "code_departement", "nom_departement", "code_commune",
+    "nom_commune", "nom_uge", "nom_distributeur", "nom_moa",
+    "code_installation_amont", "nom_installation_amont", *CHAMPS_CONFORMITE,
+)
+CHAMPS_STATION = (
+    "code_station", "type_station", "code_departement", "nom_departement",
+    "code_commune", "nom_commune", "code_reseau", "nom_reseau",
+    "code_installation", "nom_installation", "nom_uge", "nom_distributeur", "nom_moa",
+)
+# nom_reseau exclu de la vérification de stabilité : l'ARS renomme des UDI (21 stations
+# sur le 35, S1 2026). La dimension garde le dernier libellé connu.
+CHAMPS_STATION_STABLES = tuple(c for c in CHAMPS_STATION if c != "nom_reseau")
+CHAMPS_PARAMETRE = (
+    "code_parametre", "code_parametre_se", "code_parametre_cas", "libelle_parametre",
+    "code_type_parametre", "limite_qualite_parametre", "reference_qualite_parametre",
+)
+CHAMPS_MESURE = (
+    "cle_analyse", "code_prelevement", "code_station", "code_parametre", "date_jour",
+    "code_lieu_analyse", "reference_analyse", "resultat_alphanumerique", "resultat_numerique",
+    "statut_resultat", "valeur_numerique", "seuil", "code_unite", "libelle_unite",
 )
 
 FICHIERS = {
-    "analyses": "analyses.parquet",
+    "mesures": "mesures.parquet",
     "prelevements": "prelevements.parquet",
+    "stations": "stations.parquet",
+    "parametres": "parametres.parquet",
     "prelevement_reseau": "prelevement_reseau.parquet",
     "rejets": "rejets.parquet",
 }
@@ -67,8 +86,11 @@ _TYPES = {  # colonnes non textuelles ; toutes les autres sont des chaînes
     "date_jour": pa.date32(),
 }
 COLONNES = {
-    "analyses": ("cle_analyse", *CHAMPS_ANALYSE, "statut_resultat", "valeur_numerique", "seuil"),
-    "prelevements": (*CHAMPS_PRELEVEMENT, "date_prelevement", "date_jour", "mois"),
+    "mesures": CHAMPS_MESURE,
+    "prelevements": ("code_prelevement", "code_station", "date_prelevement", "date_jour",
+                     "mois", *CHAMPS_CONFORMITE),
+    "stations": CHAMPS_STATION,
+    "parametres": CHAMPS_PARAMETRE,
     "prelevement_reseau": ("code_prelevement", "code_reseau", "nom_reseau", "debit"),
     "rejets": ("motif", "ligne_brute"),
 }
@@ -80,6 +102,7 @@ RESUME = "resume.json"
 
 STATUTS = ("quantifie", "inferieur_seuil", "superieur_seuil", "qualitatif", "non_mesure",
            "inconnu")
+TYPES_STATION = ("reseau", "installation")
 _NOMBRE = re.compile(r"-?\d+(?:[.,]\d+)?")
 _ESPACES = re.compile(r"\s+")
 
@@ -125,7 +148,34 @@ def cle_analyse(ligne: dict) -> str:
     return hashlib.sha1(brut.encode("utf-8")).hexdigest()
 
 
+def identifier_station(ligne: dict, reseaux: list[dict]) -> dict | None:
+    """Station = point de prélèvement reconstitué : ouvrage × commune.
+
+    * prélèvement en installation amont (station de traitement, captage) : l'installation ;
+    * prélèvement sur le réseau : son unique UDI (vérifié : 914 prélèvements sur 914).
+    Renvoie None si la station ne peut pas être déterminée (réseau absent ou ambigu).
+    """
+    commun = {c: ligne.get(c) for c in ("code_departement", "nom_departement", "code_commune",
+                                        "nom_commune", "nom_uge", "nom_distributeur",
+                                        "nom_moa")}
+    installation = ligne.get("code_installation_amont")
+    if installation:
+        return {**commun, "code_station": f"I:{installation}:{ligne['code_commune']}",
+                "type_station": "installation", "code_reseau": None, "nom_reseau": None,
+                "code_installation": installation,
+                "nom_installation": ligne.get("nom_installation_amont")}
+    codes = {normaliser_texte(r.get("code")): normaliser_texte(r.get("nom")) for r in reseaux}
+    codes.pop(None, None)
+    if len(codes) != 1:
+        return None
+    (code_reseau, nom_reseau), = codes.items()
+    return {**commun, "code_station": f"R:{code_reseau}:{ligne['code_commune']}",
+            "type_station": "reseau", "code_reseau": code_reseau, "nom_reseau": nom_reseau,
+            "code_installation": None, "nom_installation": None}
+
+
 DOUBLON_EXACT, DOUBLON_CONFLICTUEL = "doublon_exact", "doublon_conflictuel"
+STATION_INDETERMINEE = "station_indeterminee"
 
 
 def _motif_rejet(ligne: dict, perimetre: Perimetre) -> tuple[str | None, datetime | None]:
@@ -143,11 +193,34 @@ def _motif_rejet(ligne: dict, perimetre: Perimetre) -> tuple[str | None, datetim
     return None, quand
 
 
+class _Dimension:
+    """Membres d'une dimension : dernière version connue (par date) + variantes observées."""
+
+    def __init__(self, champs_stables: tuple[str, ...]):
+        self.champs_stables = champs_stables
+        self.membres: dict[str, tuple[datetime, dict]] = {}
+        self.variantes: dict[str, set] = defaultdict(set)
+
+    def observer(self, code: str, quand: datetime, attributs: dict) -> None:
+        stables = {c: attributs.get(c) for c in self.champs_stables}
+        self.variantes[code].add(json.dumps(stables, sort_keys=True, ensure_ascii=False))
+        if code not in self.membres or quand >= self.membres[code][0]:
+            self.membres[code] = (quand, attributs)
+
+    def lignes(self) -> list[dict]:
+        return [attributs for _, attributs in self.membres.values()]
+
+    def instables(self) -> list[str]:
+        return sorted(c for c, v in self.variantes.items() if len(v) > 1)
+
+
 def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dict:
-    """Transforme les lignes brutes ; renvoie les quatre jeux + un résumé."""
-    analyses, rejets = [], []
+    """Transforme les lignes brutes ; renvoie les jeux de la zone nettoyée + un résumé."""
+    mesures, rejets = [], []
     prelevements: dict[str, dict] = {}
     variantes_prelevement: dict[str, set] = defaultdict(set)
+    stations = _Dimension(CHAMPS_STATION_STABLES)
+    parametres = _Dimension(CHAMPS_PARAMETRE)
     reseaux: dict[tuple[str, str], dict] = {}
     empreintes: dict[str, str] = {}  # cle_analyse → contenu de la 1re ligne retenue
     statuts: Counter = Counter()
@@ -160,6 +233,10 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
         motif, quand = _motif_rejet(ligne, perimetre)
         if motif:
             rejeter(motif, brute)
+            continue
+        station = identifier_station(ligne, brute.get("reseaux") or [])
+        if station is None:
+            rejeter(STATION_INDETERMINEE, brute)
             continue
 
         # Doublon de clé métier : la 1re occurrence est gardée, les suivantes sont rejetées.
@@ -179,19 +256,26 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
             ligne.get("code_type_parametre"),
         )
         statuts[statut] += 1
-        analyses.append({
+        mesures.append({
+            **{c: ligne.get(c) for c in CHAMPS_MESURE},
             "cle_analyse": cle,
-            **{c: ligne.get(c) for c in CHAMPS_ANALYSE},
+            "code_station": station["code_station"],
+            "date_jour": quand.date(),
             "statut_resultat": statut,
             "valeur_numerique": valeur,
             "seuil": seuil,
         })
+        stations.observer(station["code_station"], quand, station)
+        parametres.observer(ligne["code_parametre"], quand,
+                            {c: ligne.get(c) for c in CHAMPS_PARAMETRE})
 
         code = ligne["code_prelevement"]
         attributs = {c: ligne.get(c) for c in CHAMPS_PRELEVEMENT}
         variantes_prelevement[code].add(json.dumps(attributs, sort_keys=True))
         prelevements.setdefault(code, {
-            **attributs,
+            **{c: ligne.get(c) for c in CHAMPS_CONFORMITE},
+            "code_prelevement": code,
+            "code_station": station["code_station"],
             "date_prelevement": quand.replace(microsecond=0),
             "date_jour": quand.date(),
             "mois": quand.strftime("%Y-%m"),
@@ -207,11 +291,14 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
                 })
 
     incoherents = sorted(c for c, v in variantes_prelevement.items() if len(v) > 1)
+    stations_instables, parametres_instables = stations.instables(), parametres.instables()
     par_motif = Counter(r["motif"] for r in rejets)
     resume = {
         "nb_lignes_brutes": len(lignes),
-        "nb_analyses": len(analyses),
+        "nb_analyses": len(mesures),
         "nb_prelevements": len(prelevements),
+        "nb_stations": len(stations.membres),
+        "nb_parametres": len(parametres.membres),
         "nb_liens_reseau": len(reseaux),
         "nb_rejets": len(rejets),
         "rejets_par_motif": dict(par_motif),
@@ -220,10 +307,16 @@ def nettoyer_lignes(lignes: list[dict], perimetre: Perimetre = PERIMETRE) -> dic
         "statuts_resultat": {s: statuts.get(s, 0) for s in STATUTS},
         "prelevements_attributs_incoherents": incoherents[:20],
         "nb_prelevements_attributs_incoherents": len(incoherents),
+        "stations_attributs_variables": stations_instables[:20],
+        "nb_stations_attributs_variables": len(stations_instables),
+        "parametres_attributs_variables": parametres_instables[:20],
+        "nb_parametres_attributs_variables": len(parametres_instables),
     }
     return {
-        "analyses": analyses,
+        "mesures": mesures,
         "prelevements": list(prelevements.values()),
+        "stations": stations.lignes(),
+        "parametres": parametres.lignes(),
         "prelevement_reseau": list(reseaux.values()),
         "rejets": rejets,
         "resume": resume,
@@ -261,7 +354,8 @@ def nettoyer_lot(
               "count_annonce": manifeste["count_annonce"], "lot_brut": str(source)}
     (cible / RESUME).write_text(json.dumps(resume, ensure_ascii=False, indent=2),
                                 encoding="utf-8")
-    log.info("Lot nettoyé : %d analyses, %d prélèvements, %d rejets %s",
-             resume["nb_analyses"], resume["nb_prelevements"], resume["nb_rejets"],
+    log.info("Lot nettoyé : %d mesures, %d prélèvements, %d stations, %d paramètres, "
+             "%d rejets %s", resume["nb_analyses"], resume["nb_prelevements"],
+             resume["nb_stations"], resume["nb_parametres"], resume["nb_rejets"],
              resume["rejets_par_motif"])
     return str(cible)
