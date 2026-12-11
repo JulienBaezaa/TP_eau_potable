@@ -14,3 +14,7 @@ font = "sans-serif"
 baseRadius = "medium"
 showWidgetBorder = true
 chartCategoricalColors = ["#0077b6", "#00b4d8", "#90e0ef", "#f4a261", "#e76f51"]
+
+# Site public : pas de bouton « Deploy » ni des options développeur dans le menu
+[client]
+toolbarMode = "viewer"
