@@ -10,7 +10,9 @@ Deux sources possibles, toujours en lecture seule :
   visualisation/publier_postgres.py (déploiement sur Render, voir render.yaml).
 """
 
+import json
 import os
+import re
 import sqlite3
 from pathlib import Path
 
@@ -20,6 +22,12 @@ import streamlit as st
 
 RACINE = Path(__file__).resolve().parents[1]
 BASE = RACINE / "data" / "eau_potable.db"
+# Contours des communes, produits par visualisation/recuperer_carte.py
+CARTE = (
+    Path(__file__).resolve().parent
+    / "carte"
+    / f"communes_{os.environ.get('EAU_CODE_DEPARTEMENT', '35')}.geojson"
+)
 URL_POSTGRES = os.environ.get("DATABASE_URL", "")
 POSTGRES = bool(URL_POSTGRES)
 # Recherche insensible à la casse : LIKE l'est déjà en SQLite, pas en PostgreSQL
@@ -44,6 +52,20 @@ COULEURS_STATUTS = {
     "> seuil": "#e76f51",
 }
 
+# Carte : catégories et couleurs (gris = rien à montrer, rouge = problème)
+GRIS = "#dee2e6"
+ROUGE = "#e76f51"
+COULEURS_CONFORMITE = {
+    "Conforme": BLEU,
+    "Écart aux références": "#f4a261",
+    "Non conforme aux limites": ROUGE,
+    "Pas de prélèvement": GRIS,
+}
+COULEURS_PARAMETRE = {
+    "Hors limite ou référence": ROUGE,
+    "Jamais quantifié (< seuil)": "#efe6d2",  # sable : à distinguer du dégradé bleu
+    "Pas d'analyse": GRIS,
+}
 
 def pourcentage(libelle: str) -> st.column_config.ProgressColumn:
     """Colonne de taux (0 à 100 %) affichée en barre de progression."""
@@ -186,7 +208,256 @@ def afficher_vue() -> None:
         )
 
 
+@st.cache_data(show_spinner=False)
+def contours() -> list[dict]:
+    """Features GeoJSON des communes du département (liste vide si le fichier manque)."""
+    if not CARTE.is_file():
+        return []
+    return json.loads(CARTE.read_text(encoding="utf-8"))["features"]
+
+
+def nombre(valeur: float) -> str:
+    """12.5 -> « 12,5 » ; 3 décimales au plus, sans zéros inutiles."""
+    return f"{valeur:.3f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def bornes(texte: str | None) -> tuple[float | None, float | None, str]:
+    """« >=6,5 et <=9 unité pH » -> (6.5, 9.0, "unité pH"). Format publié par Hub'Eau."""
+    if not texte:
+        return None, None, ""
+    bas = haut = None
+    trouves = list(re.finditer(r"(>=|<=)\s*(\d+(?:[.,]\d+)?)", texte))
+    for trouve in trouves:
+        nombre_lu = float(trouve.group(2).replace(",", "."))
+        if trouve.group(1) == ">=":
+            bas = nombre_lu
+        else:
+            haut = nombre_lu
+    # L'unité suit le dernier nombre ; elle peut contenir des chiffres (« n/(100mL) »)
+    unite = texte[trouves[-1].end():].strip() if trouves else ""
+    return bas, haut, unite
+
+
+def meme_unite(a: str | None, b: str | None) -> bool:
+    """Comparer un résultat à un seuil n'a de sens que dans la même unité."""
+    return bool(a and b) and a.replace(" ", "").lower() == b.replace(" ", "").lower()
+
+
+def carte(features: list[dict], couleurs: dict[str, str], infobulles: list) -> alt.Chart:
+    """Couche de communes colorées par la propriété « categorie »."""
+    return (
+        alt.Chart(alt.Data(values=features))
+        .mark_geoshape(stroke="white", strokeWidth=0.4)
+        .encode(
+            color=alt.Color(
+                "properties.categorie:N",
+                scale=alt.Scale(domain=list(couleurs), range=list(couleurs.values())),
+                legend=alt.Legend(title=None, orient="bottom", columns=2, labelLimit=260),
+            ),
+            tooltip=infobulles,
+        )
+    )
+
+
+def afficher_carte() -> None:
+    features = contours()
+    if not features:
+        st.info(f"Carte indisponible : lance visualisation/recuperer_carte.py ({CARTE.name}).")
+        return
+
+    st.subheader("Carte des communes")
+    choix, reglages = st.columns([1, 2])
+    mode = choix.segmented_control(
+        "Indicateur", ["Conformité", "Un paramètre"], default="Conformité"
+    )
+    if mode == "Un paramètre":
+        graphique, legende = carte_parametre(features, reglages)
+    else:
+        graphique, legende = carte_conformite(features)
+
+    st.altair_chart(
+        graphique.project(type="mercator").properties(height=560).configure_view(stroke=None),
+        width="stretch",
+    )
+    st.caption(legende)
+
+
+def carte_conformite(features: list[dict]) -> tuple[alt.Chart, str]:
+    conformite = lire(
+        """
+        SELECT code_commune, nb_prelevements, nb_prelevements_nc_limites,
+               nb_nc_references_bact + nb_nc_references_pc AS nb_ecarts_references
+        FROM agg_qualite_commune
+        WHERE type_periode = 'total'
+        """
+    ).set_index("code_commune")
+
+    enrichies = []
+    for feature in features:
+        code = feature["properties"]["code"]
+        proprietes = {**feature["properties"], "prelevements": 0, "nc": 0, "ecarts": 0}
+        if code not in conformite.index:
+            proprietes["categorie"] = "Pas de prélèvement"
+        else:
+            ligne = conformite.loc[code]
+            proprietes |= {
+                "prelevements": int(ligne.nb_prelevements),
+                "nc": int(ligne.nb_prelevements_nc_limites),
+                "ecarts": int(ligne.nb_ecarts_references),
+            }
+            if proprietes["nc"]:
+                proprietes["categorie"] = "Non conforme aux limites"
+            elif proprietes["ecarts"]:
+                proprietes["categorie"] = "Écart aux références"
+            else:
+                proprietes["categorie"] = "Conforme"
+        enrichies.append({**feature, "properties": proprietes})
+
+    graphique = carte(
+        enrichies,
+        COULEURS_CONFORMITE,
+        [
+            alt.Tooltip("properties.nom:N", title="Commune"),
+            alt.Tooltip("properties.categorie:N", title="Statut"),
+            alt.Tooltip("properties.prelevements:Q", title="Prélèvements"),
+            alt.Tooltip("properties.nc:Q", title="Non conformes (limites)"),
+            alt.Tooltip("properties.ecarts:Q", title="Écarts aux références"),
+        ],
+    )
+    hors_carte = sorted(set(conformite.index) - {f["properties"]["code"] for f in features})
+    legende = (
+        "Limites de qualité : seuils sanitaires réglementaires. Références de qualité : "
+        "indicateurs de fonctionnement des installations, sans risque sanitaire direct."
+    )
+    if hors_carte:
+        legende += (
+            f" {len(hors_carte)} commune(s) hors département desservie(s) par un réseau "
+            f"du département, non dessinée(s) : {', '.join(hors_carte)}."
+        )
+    return graphique, legende
+
+
+def carte_parametre(features: list[dict], zone) -> tuple[alt.Chart, str]:
+    parametres = lire(
+        """
+        SELECT a.code_parametre, d.libelle_parametre, a.nb_quantifies,
+               d.limite_qualite_parametre, d.reference_qualite_parametre
+        FROM agg_parametres a
+        JOIN dim_parametre d ON d.code_parametre = a.code_parametre
+        WHERE a.type_periode = 'total' AND a.nb_quantifies > 0
+          AND d.code_type_parametre = 'N'
+        ORDER BY a.nb_quantifies DESC
+        """
+    ).set_index("code_parametre")
+    codes = list(parametres.index)
+    choix, statistique = zone.columns([2, 1])
+    code = choix.selectbox(
+        "Paramètre",
+        codes,
+        index=codes.index("1340") if "1340" in codes else 0,  # 1340 = nitrates (Sandre)
+        format_func=lambda c: parametres.loc[c, "libelle_parametre"],
+    )
+    stat = statistique.selectbox("Valeur affichée", ["Maximum", "Moyenne"])
+
+    mesures = lire(
+        """
+        SELECT code_commune,
+               COUNT(*) AS nb_analyses,
+               SUM(CASE WHEN statut_resultat = 'quantifie' THEN 1 ELSE 0 END) AS nb_quantifies,
+               MIN(CASE WHEN statut_resultat = 'quantifie' THEN valeur_numerique END) AS minimum,
+               MAX(CASE WHEN statut_resultat = 'quantifie' THEN valeur_numerique END) AS maximum,
+               AVG(CASE WHEN statut_resultat = 'quantifie' THEN valeur_numerique END) AS moyenne,
+               MAX(libelle_unite) AS unite
+        FROM v_mesures
+        WHERE code_parametre = ?
+        GROUP BY code_commune
+        """,
+        (code,),
+    ).set_index("code_commune")
+
+    # Seuil de comparaison : la limite réglementaire si elle existe, sinon la référence
+    parametre = parametres.loc[code]
+    # pandas lit les NULL en NaN, qui est « vrai » en Python : tester avec notna
+    if pd.notna(parametre.limite_qualite_parametre):
+        nature, texte = "limite de qualité", parametre.limite_qualite_parametre
+    elif pd.notna(parametre.reference_qualite_parametre):
+        nature, texte = "référence de qualité", parametre.reference_qualite_parametre
+    else:
+        nature, texte = "", None
+    bas, haut, unite_seuil = bornes(texte)
+    unite = mesures["unite"].dropna().iloc[0] if mesures["unite"].notna().any() else ""
+    comparable = (bas is not None or haut is not None) and meme_unite(unite, unite_seuil)
+
+    categories, valeurs = [], []
+    for feature in features:
+        code_commune = feature["properties"]["code"]
+        proprietes = {**feature["properties"], "analyses": 0, "texte": "—"}
+        if code_commune not in mesures.index:
+            proprietes["categorie"] = "Pas d'analyse"
+            categories.append({**feature, "properties": proprietes})
+            continue
+        ligne = mesures.loc[code_commune]
+        proprietes["analyses"] = int(ligne.nb_analyses)
+        if not ligne.nb_quantifies:
+            proprietes["categorie"] = "Jamais quantifié (< seuil)"
+            categories.append({**feature, "properties": proprietes})
+            continue
+        valeur = float(ligne.maximum if stat == "Maximum" else ligne.moyenne)
+        proprietes |= {"valeur": valeur, "texte": f"{nombre(valeur)} {unite}".strip()}
+        depasse = comparable and (
+            (haut is not None and ligne.maximum > haut) or (bas is not None and ligne.minimum < bas)
+        )
+        if depasse:
+            proprietes["categorie"] = "Hors limite ou référence"
+            categories.append({**feature, "properties": proprietes})
+        else:
+            valeurs.append({**feature, "properties": proprietes})
+
+    infobulles = [
+        alt.Tooltip("properties.nom:N", title="Commune"),
+        alt.Tooltip("properties.texte:N", title=stat),
+        alt.Tooltip("properties.analyses:Q", title="Analyses"),
+    ]
+    couches = []
+    if categories:
+        couches.append(carte(categories, COULEURS_PARAMETRE, infobulles))
+    if valeurs:
+        couches.append(
+            alt.Chart(alt.Data(values=valeurs))
+            .mark_geoshape(stroke="white", strokeWidth=0.4)
+            .encode(
+                color=alt.Color(
+                    "properties.valeur:Q",
+                    scale=alt.Scale(scheme="blues", zero=False),
+                    legend=alt.Legend(
+                        title=f"{stat} ({unite})" if unite else stat,
+                        orient="bottom",
+                        gradientLength=260,
+                    ),
+                ),
+                tooltip=infobulles,
+            )
+        )
+    graphique = alt.layer(*couches).resolve_scale(color="independent")
+
+    if comparable:
+        legende = (
+            f"En rouge : au moins un résultat quantifié hors de la {nature} ({texte}). "
+            "Moyenne et maximum ne portent que sur les résultats quantifiés."
+        )
+    elif texte:
+        legende = (
+            f"{nature.capitalize()} publiée : {texte}, dans une unité différente des résultats "
+            f"({unite}) : pas de comparaison automatique."
+        )
+    else:
+        legende = "Pas de limite ni de référence de qualité publiée pour ce paramètre."
+    return graphique, legende
+
+
 def afficher_communes() -> None:
+    afficher_carte()
+
     st.subheader("Conformité par commune")
     st.caption("Comptée au niveau du prélèvement, sur toute la période.")
     tableau = lire(

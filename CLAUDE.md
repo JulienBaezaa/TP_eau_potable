@@ -19,6 +19,9 @@ docker compose up -d                     # DAG "qualite_eau_potable", no login
 
 # Streamlit visualisation (reads data/eau_potable.db, creates .venv on first run)
 ./visualisation.sh                       # http://localhost:8501
+# Commune contours for the map (geo.api.gouv.fr, simplified, committed in visualisation/carte/).
+# Re-run only when EAU_CODE_DEPARTEMENT changes; the app shows a message if the file is missing
+python visualisation/recuperer_carte.py
 
 # Deployed visualisation on Render (render.yaml): the pipeline stays on SQLite, the site reads a
 # PostgreSQL copy. Publish it with Render's "External Database URL" (app reads it if DATABASE_URL set)
